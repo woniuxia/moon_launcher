@@ -7,6 +7,7 @@ pub fn start() -> Unit {
     width=720.0,
     height=480.0,
   )
+  ignore(runtime.focus_key(@app.QUERY_FIELD_KEY))
   @apphost.run_app("Moon Launcher", runtime)
   .render_all(@webgpu_adapter.from_env())
   .backend(@web.entry())

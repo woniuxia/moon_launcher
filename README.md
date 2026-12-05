@@ -35,6 +35,10 @@ moon run cmd/main # 运行 cmd/main 入口
 
 `app/` 是 MoUI 应用（`Program` / `View` / `update`），`cmd/main` 是终端版装配，`web_wasm/` 是浏览器入口。
 
+启动器窗口的基本形态是一个搜索框加实时候选项列表：输入即时过滤 `LauncherEntry`，`↑` / `↓` 移动高亮，`Enter` 选中当前项，`Esc` 清空查询；点击候选项也会选中它并把焦点送回搜索框。
+
+搜索框的焦点 key 是 `app.QUERY_FIELD_KEY`。`windows_skia/` 和 `web_wasm/` 在创建 runtime 后调用 `AppRuntime::focus_key`，所以窗口一出现就能直接打字。快捷键、过滤和候选列表都在 `app/` 内完成，入口只负责把初始焦点交给搜索框。
+
 ```powershell
 moon build web_wasm --target wasm-gc
 python -m http.server 8099 --bind 127.0.0.1   # 在项目根目录启动

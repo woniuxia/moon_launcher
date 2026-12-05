@@ -16,6 +16,7 @@ fn main {
     width=720.0,
     height=480.0,
   )
+  ignore(runtime.focus_key(@app.QUERY_FIELD_KEY))
   @apphost.run_app(LAUNCHER_TITLE, runtime)
   .render_all(
     @render_skia.from_env(platform=@render_skia.NativeGpuPlatform::Windows),
