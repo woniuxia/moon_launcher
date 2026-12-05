@@ -37,7 +37,9 @@ moon run cmd/main # 运行 cmd/main 入口
 
 启动器窗口的基本形态是一个搜索框加实时候选项列表：输入即时过滤 `LauncherEntry`，`↑` / `↓` 移动高亮，`Enter` 选中当前项，`Esc` 清空查询；点击候选项也会选中它并把焦点送回搜索框。
 
-搜索框的焦点 key 是 `app.QUERY_FIELD_KEY`。`windows_skia/` 和 `web_wasm/` 在创建 runtime 后调用 `AppRuntime::focus_key`，所以窗口一出现就能直接打字。快捷键、过滤和候选列表都在 `app/` 内完成，入口只负责把初始焦点交给搜索框。
+查询以 `=` 开头时进入计算模式，应用候选隐藏，列表只剩一条计算草稿行：等号后面的内容按 `+`、`-`、`*`、`/`、`%`、`^`（右结合）和括号实时求值，结果显示在草稿行上，`Enter` 或点击草稿行把结果写入剪贴板；算式不完整、除数为 0 或结果超出范围时，草稿行显示对应原因，不覆盖剪贴板。`Esc` 清空查询并退出计算模式。
+
+搜索框的焦点 key 是 `app.QUERY_FIELD_KEY`。`windows_skia/` 和 `web_wasm/` 在创建 runtime 后调用 `AppRuntime::focus_key`，所以窗口一出现就能直接打字。快捷键、过滤和候选列表都在 `app/` 内完成，入口只负责把初始焦点和平台剪贴板写入器交给 `app.program`。
 
 ```powershell
 moon build web_wasm --target wasm-gc

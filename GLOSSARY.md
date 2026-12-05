@@ -1,0 +1,33 @@
+# Moon Launcher
+
+A desktop launcher demo built with MoonBit and MoUI: one query field over a
+live candidate list.
+
+## Language
+
+**Launcher entry**:
+A catalog row pairing a display name with the command it would start.
+_Avoid_: App, item, result
+
+**Candidate**:
+A **launcher entry** whose name or command matches the current query.
+_Avoid_: Match, hit, option
+
+**Calculation mode**:
+The query state entered by a leading `=`; **candidates** are hidden and the list
+shows only the **calculation draft**.
+_Avoid_: Calculator, math mode
+
+**Calculation draft**:
+A transient row derived from the text after the leading `=`; it shows either the
+**result** of the **expression** or the reason it cannot be calculated.
+_Avoid_: History, saved calculation, scratch pad
+
+**Expression**:
+The text after the leading `=`, with surrounding whitespace removed.
+_Avoid_: Formula, input, query
+
+**Result**:
+The formatted numeric value of a valid **expression**; copying the result writes
+that text to the system clipboard.
+_Avoid_: Output, answer

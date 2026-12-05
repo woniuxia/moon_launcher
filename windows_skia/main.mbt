@@ -11,8 +11,21 @@ fn main {
     Ok(_) => ()
     Err(reason) => println("Alt+Space 热键不可用：\{reason}")
   }
+  let clipboard = @platform_host.app_environment().services().clipboard()
+  let write_clipboard = fn(text : String) -> Bool {
+    let mut copied = false
+    let _ = clipboard
+      .write_text(text)
+      .start(fn(result) {
+        match result {
+          @services.Success(_) => copied = true
+          _ => ()
+        }
+      })
+    copied
+  }
   let runtime = @runtime.new_program_with_dimensions(
-    program=@app.program(),
+    program=@app.program(clipboard_write=write_clipboard),
     width=720.0,
     height=480.0,
   )

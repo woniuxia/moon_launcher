@@ -4,6 +4,7 @@ import {
   "wzzc-dev/moui/apphost",
   "wzzc-dev/moui/backend/windows" @platform_host,
   "wzzc-dev/moui/runtime",
+  "wzzc-dev/moui/services",
   "wzzc-dev/moui_skia_renderer" @render_skia,
 }
 
