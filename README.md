@@ -60,6 +60,14 @@ moon build windows_skia --target native
 
 CI（`.github/workflows/stable_check.yml`）只在库包上跑测试，不构建这个 GUI 入口：它需要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来。
 
+### Alt+Space 呼出
+
+MoUI 0.10.7 没有全局热键 API，所以 `win_hotkey/` 直接调 Win32：独立线程上一个只收消息的隐藏窗口注册 `RegisterHotKey(MOD_ALT, VK_SPACE)`，按下时切换启动器窗口——不在前台就显示并聚焦，已在前台就隐藏，最小化则还原。
+
+- 按键时在**当前进程**的顶层窗口里按标题定位启动器，标题来自 `windows_skia/main.mbt` 的 `LAUNCHER_TITLE`；标题对不上而进程只有一个顶层窗口时退到那个窗口。
+- 安装失败会在启动时打印原因，最常见的是 Alt+Space 已被别的程序占用（`（Win32 错误码 1409）`）。
+- 按键阶段的失败（窗口还没创建、前台锁拒绝置前）只写 `OutputDebugString`：热键线程上跑不了 MoonBit 代码，没法和 `update` 通信。
+
 ## 结构
 
 ```
@@ -71,4 +79,5 @@ cmd/main/             # 终端入口包
 app/                  # MoUI 应用逻辑（Program / View / update）
 web_wasm/             # 浏览器入口（wasm-gc + WebGPU）
 windows_skia/         # Windows 原生入口（Skia）
+win_hotkey/           # Alt+Space 全局热键（Win32 RegisterHotKey）
 ```
