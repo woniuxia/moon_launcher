@@ -1,0 +1,5 @@
+// import {
+//   "huahua/moon_launcher" @lib,
+// }
+
+pkgtype(kind: "executable")
