@@ -6,3 +6,4 @@ target
 .moonagent/
 mise_postinstall.log
 mise.local.toml
+.scratch/
