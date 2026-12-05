@@ -1,6 +1,8 @@
-.DS_Store
+﻿.DS_Store
 _build/
 target/
 target
 .mooncakes/
 .moonagent/
+mise_postinstall.log
+mise.local.toml

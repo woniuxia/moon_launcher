@@ -1,0 +1,38 @@
+# MoonBit 工具链由 mise 托管（http backend）。
+#
+# 为什么不用 mise 内置/插件方式：
+#   - mise 官方 registry 没有 moonbit 条目（`mise registry moonbit` 报 tool not found）；
+#   - Windows 上 mise 明确不运行 asdf 插件（"mise does not run asdf plugins on Windows"），
+#     社区 asdf-moonbit 仓库已不存在；
+#   - MoonBit 官方二进制包不含标准库，只装 zip 会报
+#     "Cannot inject the standard library `moonbitlang/core`"。
+# 所以这里用 http backend 装二进制包，postinstall 补 lib\core，并用 MOON_HOME 指向安装目录。
+#
+# 版本号取 https://cli.moonbitlang.com/version.json 里 `moonc` 一项：
+# 去掉开头 v 与末尾 (日期)，保留 +<build-hash>，例如
+#   v1.0.0-rc1+3c0520448 (2026-11-26)  ->  1.0.0-rc1+3c0520448
+# 换版本时同步更新 checksum：
+#   curl.exe -fsSL "https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-windows-x86_64.zip.sha256"
+#
+# 用法：mise install  然后  mise exec -- moon check
+#       （或 mise activate 后直接用 moon，见 README）
+
+[vars]
+moonbit_version = "1.0.0-rc1+3c0520448"
+moonbit_sha256_windows_x64 = "6f2d0b32a2327decbcee14b39bd037c831ab055b6faf5bb9d1afe5db28fda0ab" # win x64 / arm64 共用
+
+[tools."http:moonbit"]
+version = "{{ vars.moonbit_version }}"
+bin_path = "bin"
+# 补标准库 core，并预热 registry 索引（moon update）
+postinstall = '''scripts\moonbit-postinstall.cmd'''
+
+[tools."http:moonbit".platforms."windows-x64"]
+url = "https://cli.moonbitlang.com/binaries/{{ vars.moonbit_version | urlencode }}/moonbit-windows-x86_64.zip"
+checksum = "sha256:{{ vars.moonbit_sha256_windows_x64 }}"
+
+[env]
+# moon 自己（不是 PATH）决定从 MOON_HOME 找 moonc/moonrun/lib/core/registry，
+# 不设置的话它会去 ~\.moon，把 mise 装的工具链晾在一边。
+# 安装目录命名规则：<MISE_DATA_DIR>\installs\http-<tool name>\<version>
+MOON_HOME = "{{ env.MISE_DATA_DIR }}\\installs\\http-moonbit\\{{ vars.moonbit_version }}"
