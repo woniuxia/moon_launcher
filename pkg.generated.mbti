@@ -2,10 +2,20 @@
 package "huahua/moon_launcher"
 
 // Values
+pub fn filter_entries(Array[LauncherEntry], String) -> Array[LauncherEntry]
+
+pub fn move_selection(Int32, Int32, Int32) -> Int32
+
+pub fn render_menu(Array[LauncherEntry], Int32) -> String
 
 // Errors
 
 // Types and methods
+pub(all) struct LauncherEntry {
+  name : String
+  command : String
+}
+pub fn LauncherEntry::new(name~ : String, command~ : String) -> Self
 
 // Type aliases
 
