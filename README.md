@@ -31,6 +31,17 @@ moon info && moon fmt   # 更新 .mbti 接口并格式化
 moon run cmd/main # 运行 cmd/main 入口
 ```
 
+## Demo
+
+`app/` 是 MoUI 应用（`Program` / `View` / `update`），`cmd/main` 是终端版装配，`web_wasm/` 是浏览器入口。
+
+```powershell
+moon build web_wasm --target wasm-gc
+python -m http.server 8099 --bind 127.0.0.1   # 在项目根目录启动
+```
+
+浏览器打开 <http://127.0.0.1:8099/web_wasm/index.html>（需要支持 WebGPU 的浏览器）。服务根目录必须是项目根，因为 `web_wasm/index.html` 直接引用 `_build/.../web_wasm.wasm` 和 `.mooncakes/` 里的 `runtime.js`。
+
 ## 结构
 
 ```

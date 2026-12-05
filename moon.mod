@@ -27,4 +27,5 @@ description = ""
 
 import {
   "wzzc-dev/moui@0.10.7",
+  "wzzc-dev/moui_web_renderer@0.10.7",
 }

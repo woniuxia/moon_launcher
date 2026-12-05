@@ -1,0 +1,11 @@
+import {
+  "huahua/moon_launcher",
+  "wzzc-dev/moui",
+  "wzzc-dev/moui/views",
+}
+
+supported_targets = "+native+wasm-gc"
+
+options(
+  targets: { },
+)
