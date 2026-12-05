@@ -7,3 +7,4 @@ target
 mise_postinstall.log
 mise.local.toml
 .scratch/
+.tools/

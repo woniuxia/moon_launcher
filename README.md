@@ -42,6 +42,24 @@ python -m http.server 8099 --bind 127.0.0.1   # 在项目根目录启动
 
 浏览器打开 <http://127.0.0.1:8099/web_wasm/index.html>（需要支持 WebGPU 的浏览器）。服务根目录必须是项目根，因为 `web_wasm/index.html` 直接引用 `_build/.../web_wasm.wasm` 和 `.mooncakes/` 里的 `runtime.js`。
 
+## Windows 原生窗口
+
+`windows_skia/` 用同一个 `app/` 程序，渲染走 Skia（`wzzc-dev/moui_skia_renderer`），输出真正的 Win32 窗口。首次需要 MSVC（Visual Studio C++ 工具）+ zlib：
+
+```powershell
+# 一次性：在 .tools\vcpkg-msvc 下装 zlib（首次会自动下 vcpkg.downloads 里的 CMake）
+vcpkg install zlib:x64-windows --triplet x64-windows
+# MoUI 的 msvc_env.ps1 只认 z.lib / zlib.lib，vcpkg 产出的是 libz.lib，补一份：
+copy .tools\vcpkg-msvc\installed\x64-windows\lib\libz.lib .tools\vcpkg-msvc\installed\x64-windows\lib\z.lib
+
+# 构建 / 运行（每次先导入 MSVC + zlib 环境）
+. .\.mooncakes\wzzc-dev\moui\scripts\windows\msvc_env.ps1
+moon build windows_skia --target native
+.\_build\native\debug\build\windows_skia\windows_skia.exe
+```
+
+CI（`.github/workflows/stable_check.yml`）只在库包上跑测试，不构建这个 GUI 入口：它需要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来。
+
 ## 结构
 
 ```
@@ -49,5 +67,8 @@ moon.mod              # 模块元数据与依赖
 moon.pkg              # 根包
 mise.toml             # mise 托管的 MoonBit 工具链
 scripts/              # mise postinstall 脚本
-cmd/main/             # 可执行入口包
+cmd/main/             # 终端入口包
+app/                  # MoUI 应用逻辑（Program / View / update）
+web_wasm/             # 浏览器入口（wasm-gc + WebGPU）
+windows_skia/         # Windows 原生入口（Skia）
 ```
