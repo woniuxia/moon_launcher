@@ -39,8 +39,8 @@ jobs:
 
       - name: moon test
         run: |
-          moon test --target all . app
+          moon test --target all . app win_platform
 
       - name: moon test --release
         run: |
-          moon test --target all --release . app
+          moon test --target all --release . app win_platform

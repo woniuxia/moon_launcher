@@ -47,7 +47,7 @@ moon run cmd/main # 运行 cmd/main 入口
 
 - **开始菜单快捷方式**：递归两个 `Start Menu\Programs` 目录里的 `.lnk`。显示名是去掉 `.lnk` 的文件名，目标是 `.lnk` 路径本身——shell 打开快捷方式就是启动它指向的程序，所以这里完全不用解析 `.lnk` 二进制格式。
 - **`App Paths` 注册表项**：`HKLM` / `HKCU` / `WOW6432Node` 三处的子键，让 `code.exe`、`chrome.exe` 这类可执行名也能直接搜到。
-- **固定系统项**（`win_programs/system_rows`）：设置、控制面板、任务管理器、设备管理器、磁盘管理、服务、注册表编辑器、各类 `.cpl` 等。它们的目标都不需要命令行参数；关机、重启、锁屏必须带参数，刻意不在表里。
+- **固定系统项**（`win_platform/system_rows`）：设置、控制面板、任务管理器、设备管理器、磁盘管理、服务、注册表编辑器、各类 `.cpl` 等。它们的目标都不需要命令行参数；关机、重启、锁屏必须带参数，刻意不在表里。
 
 `parse_catalog` 按目标去重（同一目标保留显示名最短的那条），再按名称字典序排；`filter_entries` 按匹配质量排序：显示名完全相等 > 名称前缀 > 词首或首字母（`FM`、`Manager` 都能命中 `File Manager`）> 名称子串 > 仅目标命中。没有拼音索引，中文名需要直接输入。
 
@@ -85,7 +85,7 @@ SkLoadICU: datafile '...\_build\native\debug\build\windows_skia\icudtl.dat' is m
 
 moui_skia 静态链的是 Skia 自带的 ICU（`SK_USING_THIRD_PARTY_ICU`），`SkLoadICU()` 只在 exe 所在目录找 `icudtl.dat`，读不到就打印上面那句，ICU 数据没进内存，断行、双向文本和字素切分退回简化实现。数据文件（约 10 MB）随 Skia 包落在 `.mooncakes\wzzc-dev\moui_skia\.skia-cache` 里，`moon build` 没有链接后拷贝钩子，所以这一步手动补；`moon clean` 或重新下载 Skia 包之后要再跑一次。
 
-CI（`.github/workflows/stable_check.yml`）只在库包上跑测试，不构建这个 GUI 入口：它需要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来。
+CI（`.github/workflows/stable_check.yml`）只在纯 MoonBit 的包（根包、`app`、`win_platform`）上跑测试，不构建 GUI 入口和 Win32 stub 包：前者要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来；后者要真的调 Win32。
 
 ### 居中显示
 
@@ -111,9 +111,10 @@ moon.pkg              # 根包
 mise.toml             # mise 托管的 MoonBit 工具链
 scripts/              # mise postinstall 脚本
 cmd/main/             # 终端入口包
-app/                  # MoUI 应用逻辑（Program / View / update）
+app/                  # MoUI 应用逻辑（Program / View / update）＋窗口几何（window.mbt）
 web_wasm/             # 浏览器入口（wasm-gc + WebGPU）
 windows_skia/         # Windows 原生入口（Skia）
+win_platform/         # 不碰 Win32 的平台知识：状态码措辞、显示器几何、固定系统项
 win_hotkey/           # Alt+Space 全局热键与窗口隐藏（Win32）
 win_placement/        # 启动时按显示器工作区居中窗口（Win32 CBT 钩子）
 win_programs/         # 本机程序与系统项枚举、ShellExecuteW 打开（Win32）

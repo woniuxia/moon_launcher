@@ -1,4 +1,5 @@
 import {
+  "huahua/moon_launcher/win_platform",
   "moonbitlang/core/encoding/utf8",
 }
 

@@ -5,9 +5,9 @@
 /// 上创建一个只收消息的隐藏窗口，按下 Alt+Space 时切换启动器窗口的显隐
 /// （不在前台就显示并聚焦，已在前台就隐藏）。窗口本身仍归 MoUI 管理，本包只
 /// 做显隐与置前。
-
-///|
+///
 /// 与 `hotkey.c` 的 `MOON_LAUNCHER_HOTKEY_*` 状态码一一对应，改动时两边同步。
+/// 状态码的措辞在 `win_platform`，那里能在所有 target 上跑测试。
 #borrow(title)
 extern "C" fn moon_launcher_hotkey_install(title : Bytes) -> Int32 = "moon_launcher_hotkey_install"
 
@@ -29,29 +29,11 @@ pub fn install_hotkey(title~ : String) -> Result[Unit, String] {
     Ok(())
   } else {
     Err(
-      describe_install_failure(status, moon_launcher_hotkey_last_win32_error()),
+      @win_platform.describe_install_failure(
+        status,
+        moon_launcher_hotkey_last_win32_error(),
+      ),
     )
-  }
-}
-
-///|
-/// 把安装状态码和 Win32 错误码翻成一句话。
-pub fn describe_install_failure(status : Int32, win32_error : Int32) -> String {
-  let reason = match status {
-    1 => "窗口标题无法编码"
-    2 => "无法创建热键线程"
-    3 => "无法注册热键窗口类"
-    4 => "无法创建热键消息窗口"
-    5 => "Alt+Space 已被其他程序占用"
-    6 => "等待热键线程就绪超时"
-    7 => "热键已经安装过"
-    8 => "当前平台不支持全局热键"
-    _ => "未知的热键状态码 \{status}"
-  }
-  if win32_error == 0 {
-    reason
-  } else {
-    "\{reason}（Win32 错误码 \{win32_error}）"
   }
 }
 

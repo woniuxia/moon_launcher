@@ -1,6 +1,6 @@
 import {
+  "huahua/moon_launcher/win_platform",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/string",
 }
 
 supported_targets = "native"

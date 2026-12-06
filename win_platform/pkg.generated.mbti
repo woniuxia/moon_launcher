@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "huahua/moon_launcher/win_platform"
+
+// Values
+pub fn centered_position(WorkArea, width~ : Int32, height~ : Int32) -> (Int32, Int32)
+
+pub fn describe_install_failure(Int32, Int32) -> String
+
+pub fn describe_placement_failure(Int32, Int32) -> String
+
+pub fn describe_win32_error(Int32) -> String
+
+pub fn parse_work_area(String) -> WorkArea?
+
+pub fn system_rows() -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct WorkArea {
+  left : Int32
+  top : Int32
+  width : Int32
+  height : Int32
+}
+
+// Type aliases
+
+// Traits

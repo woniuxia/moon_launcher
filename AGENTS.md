@@ -54,7 +54,8 @@ This is a [MoonBit](https://docs.moonbitlang.com) project.
 | `moon check --deny-warn` | CI 口径，warning 视为失败 |
 | `moon build` | 构建 |
 | `moon test` | 运行当前 target 的测试 |
-| `moon test --target all` | CI 口径，wasm / wasm-gc / js / native 全覆盖 |
+| `moon test --target all . app win_platform` | CI 口径，wasm / wasm-gc / js / native 全覆盖；GUI 入口与 Win32 stub 包不参与 |
+| `moon check --target native --deny-warn` | 默认的 `moon check` 只查 wasm target，改到 native 包时用它 |
 | `moon test --target all --release` | CI 的 release 一轮 |
 | `moon test --update` | 刷新 snapshot |
 | `moon info && moon fmt` | 更新 `.mbti` 接口并格式化 |
@@ -68,7 +69,7 @@ This is a [MoonBit](https://docs.moonbitlang.com) project.
 ## 5. 验证与提交
 
 - 验证必须基于实际运行证据；未运行的命令、静态阅读和"看起来对"不得表述为已验证。
-- 改动后至少 `moon check --deny-warn`；动到测试或行为再跑 `moon test --target all`；收尾 `moon info && moon fmt` 后确认 `git diff` 不再变化——CI 会因格式化差异和 warning 直接失败。
+- 改动后至少 `moon check --deny-warn`（只查 wasm target，动到 native 包再加 `--target native`）；动到测试或行为再跑 `moon test --target all . app win_platform`；收尾 `moon info && moon fmt` 后确认 `git diff` 不再变化——CI 会因格式化差异和 warning 直接失败。
 - Bug 必须先复现根因，并在最低稳定层补回归测试；无法自动化时说明原因并给可复现的最小冒烟。用户反馈问题仍存在时，旧诊断与验证结论立即失效。
 - 完成一个可独立验收、可回退且验证通过的阶段后，主动提交当前任务改动，不必等用户再次要求；失败、未验证或不可运行的中间态不得提交。
 - 提交前跑 `git diff --check`，默认只暂存本任务文件；用户要求"提交所有改动"时先检查全部状态与差异，排除临时文件和无关生成物。提交不自动包含推送、打包或发布。
