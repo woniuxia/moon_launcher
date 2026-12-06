@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "huahua/moon_launcher/b64"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn base64_draft(String) -> Base64Draft?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Base64Direction {
+  Encode
+  Decode
+}
+
+pub(all) struct Base64Draft {
+  payload : String
+  outcome : Base64Outcome
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Base64Outcome {
+  Waiting
+  Converted(Base64Direction, String)
+}
+
+// Type aliases
+
+// Traits

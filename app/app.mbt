@@ -14,8 +14,10 @@ pub(all) enum Screen {
   EmptyCatalog
   /// The catalog exists but the query matches none of it.
   NoMatches
-  /// Calculation mode: exactly one row, the draft, always selected.
-  Draft(@calc.CalculationDraft)
+  /// Calculation mode: exactly one row, the calculation draft, always selected.
+  CalculationDraft(@calc.CalculationDraft)
+  /// Base64 conversion mode: a caption and the converted text, no candidate row.
+  Base64Draft(@b64.Base64Draft)
   /// Candidate rows, best first, with the highlight already inside the range.
   Candidates(Array[@moon_launcher.LauncherEntry], Int32)
 }
@@ -25,7 +27,7 @@ pub(all) enum Screen {
 fn Screen::row_count(self : Screen) -> Int32 {
   match self {
     EmptyCatalog | NoMatches => 0
-    Draft(_) => 1
+    CalculationDraft(_) | Base64Draft(_) => 1
     Candidates(rows, _) => rows.length()
   }
 }
@@ -41,23 +43,27 @@ fn resolve_screen(
   desired : Int32,
 ) -> Screen {
   match @calc.calculation_draft(query) {
-    Some(draft) => Draft(draft)
-    None => {
-      let candidates = @moon_launcher.filter_entries(entries, query)
-      if candidates.is_empty() {
-        if entries.is_empty() {
-          EmptyCatalog
-        } else {
-          NoMatches
+    Some(draft) => CalculationDraft(draft)
+    None =>
+      match @b64.base64_draft(query) {
+        Some(draft) => Base64Draft(draft)
+        None => {
+          let candidates = @moon_launcher.filter_entries(entries, query)
+          if candidates.is_empty() {
+            if entries.is_empty() {
+              EmptyCatalog
+            } else {
+              NoMatches
+            }
+          } else if desired < 0 {
+            Candidates(candidates, 0)
+          } else if desired >= candidates.length() {
+            Candidates(candidates, candidates.length() - 1)
+          } else {
+            Candidates(candidates, desired)
+          }
         }
-      } else if desired < 0 {
-        Candidates(candidates, 0)
-      } else if desired >= candidates.length() {
-        Candidates(candidates, candidates.length() - 1)
-      } else {
-        Candidates(candidates, desired)
       }
-    }
   }
 }
 
@@ -156,7 +162,8 @@ pub fn update(model : Model, msg : Msg) -> Model {
     Previous => step_selection(model, -1)
     Confirm =>
       match model.screen {
-        Draft(draft) => confirm_draft(model, draft)
+        CalculationDraft(draft) => confirm_calculation_draft(model, draft)
+        Base64Draft(draft) => confirm_base64_draft(model, draft)
         _ =>
           match selected_entry(model) {
             Some(entry) => open_entry(model, entry)
@@ -169,9 +176,14 @@ pub fn update(model : Model, msg : Msg) -> Model {
     }
     Choose(index) =>
       match model.screen {
-        Draft(draft) =>
+        // The base64 draft has no row to click; Enter is the copy path.
+        Base64Draft(_) => model
+        CalculationDraft(draft) =>
           if index == 0 {
-            { ..confirm_draft(model, draft), row_epoch: model.row_epoch + 1, }
+            {
+              ..confirm_calculation_draft(model, draft),
+              row_epoch: model.row_epoch + 1,
+            }
           } else {
             model
           }
@@ -208,7 +220,10 @@ fn open_entry(model : Model, entry : @moon_launcher.LauncherEntry) -> Model {
 ///|
 /// Enter or click on the calculation row copies a valid result. An unfinished
 /// or invalid expression stays on screen and does nothing.
-fn confirm_draft(model : Model, draft : @calc.CalculationDraft) -> Model {
+fn confirm_calculation_draft(
+  model : Model,
+  draft : @calc.CalculationDraft,
+) -> Model {
   match draft.outcome {
     @calc.Value(value) => {
       let result = @calc.format_calculation(value)
@@ -219,6 +234,24 @@ fn confirm_draft(model : Model, draft : @calc.CalculationDraft) -> Model {
       }
     }
     _ => model
+  }
+}
+
+///|
+/// Enter on the base64 draft copies the converted text and reports how many
+/// characters were copied. The draft has no clickable row, so this is the only
+/// copy path; an empty payload does nothing.
+fn confirm_base64_draft(model : Model, draft : @b64.Base64Draft) -> Model {
+  match draft.outcome {
+    @b64.Converted(_, converted) => {
+      let size = converted.char_length()
+      if (model.clipboard_write)(converted) {
+        { ..model, status: "已复制 \{size} 字符", }
+      } else {
+        { ..model, status: "复制失败 · \{size} 字符", }
+      }
+    }
+    @b64.Waiting => model
   }
 }
 
@@ -324,25 +357,97 @@ fn key_commands() -> Array[@moui.ProgramCommand[Msg]] {
 }
 
 ///|
-/// Launcher layout: one query field and the candidate list, nothing else. The
-/// window title already names the program, so no heading, candidate count or
-/// key legend takes a row away from the candidates; the status line appears
-/// only when there is something to report.
-pub fn view(model : Model) -> @moui.View[Msg] {
+/// How much of a converted payload the draft body draws. A payload pasted from
+/// a terminal or a file can encode to a megabyte, and one text view holding
+/// that stalls typing; a longer body shows its head and its total length while
+/// `Enter` still copies every character.
+const DRAFT_BODY_LIMIT : Int32 = 2000
+
+///|
+/// The text the draft body draws: the whole converted text when it is short
+/// enough, otherwise its head plus a trailer naming the total length. The head
+/// is cut on character boundaries, so a payload with astral characters never
+/// renders half of one.
+fn draft_body(converted : String) -> String {
+  let size = converted.char_length()
+  if size <= DRAFT_BODY_LIMIT {
+    return converted
+  }
+  let head = StringBuilder::StringBuilder()
+  let mut taken = 0
+  for char in converted.clamped_view() {
+    if taken >= DRAFT_BODY_LIMIT {
+      break
+    }
+    head.write_char(char)
+    taken = taken + 1
+  }
+  "\{head.to_string()}\n…（共 \{size} 字符，Enter 复制全部）"
+}
+
+///|
+/// The base64 draft: a caption naming the direction and the size of the
+/// converted text, then that text in a scrollable, wrapped body. There is no
+/// clickable row here, so `Enter` is the only copy path.
+fn base64_draft_panel(
+  draft : @b64.Base64Draft,
+  width~ : Double,
+  height~ : Double,
+) -> @moui.View[Msg] {
+  match draft.outcome {
+    @b64.Waiting =>
+      center(
+        text("输入要编码或解码的文本", role=@style.TextRole::Caption),
+        width~,
+        height~,
+      )
+    @b64.Converted(direction, converted) => {
+      let size = converted.char_length()
+      let caption = match direction {
+        @b64.Encode => "已编码 · \{size} 字符"
+        @b64.Decode => "已解码 · \{size} 字符"
+      }
+      column(
+        [
+          text(
+            caption,
+            role=@style.TextRole::Caption,
+            width~,
+            height=STATUS_HEIGHT,
+            ellipsis=true,
+          ),
+          scroll_view(
+            text(draft_body(converted), wrap=true, width~),
+            width~,
+            height=height - STATUS_HEIGHT - STACK_GAP,
+            shows_indicator=true,
+          ),
+        ],
+        spacing=STACK_GAP,
+      )
+    }
+  }
+}
+
+///|
+/// The candidate rows, or the calculation draft row: what the launcher shows
+/// under the query field when the query is not a base64 conversion.
+fn candidate_list(
+  model : Model,
+  width~ : Double,
+  height~ : Double,
+) -> @moui.View[Msg] {
   let screen = model.screen
-  let rows = screen.row_count()
-  let content_width = model.window.content_width()
-  let list_height = model.window.list_height(status=model.status != "")
   let items : Array[@moui.View[Msg]] = []
   match screen {
-    Draft(draft) =>
+    CalculationDraft(draft) =>
       items.push(
         candidate_row(
           draft_title(draft),
           index=0,
           selected=true,
           epoch=model.row_epoch,
-          width=content_width,
+          width~,
           height=ROW_HEIGHT,
         ),
       )
@@ -354,30 +459,41 @@ pub fn view(model : Model) -> @moui.View[Msg] {
             index~,
             selected=selected == index,
             epoch=model.row_epoch,
-            width=content_width,
+            width~,
             height=ROW_HEIGHT,
           ),
         )
       }
-    EmptyCatalog | NoMatches => ()
+    EmptyCatalog | NoMatches | Base64Draft(_) => ()
   }
-  let list : @moui.View[Msg] = if rows == 0 {
+  if screen.row_count() == 0 {
     let empty = match screen {
       EmptyCatalog => "没有读到本机的程序或系统项"
       _ => "没有匹配的候选项"
     }
-    center(
-      text(empty, role=@style.TextRole::Caption),
-      width=content_width,
-      height=list_height,
-    )
+    center(text(empty, role=@style.TextRole::Caption), width~, height~)
   } else {
     scroll_view(
       column(items, spacing=ROW_GAP),
-      width=content_width,
-      height=list_height,
+      width~,
+      height~,
       shows_indicator=true,
     )
+  }
+}
+
+///|
+/// Launcher layout: one query field and the candidate list, nothing else. The
+/// window title already names the program, so no heading, candidate count or
+/// key legend takes a row away from the candidates; the status line appears
+/// only when there is something to report.
+pub fn view(model : Model) -> @moui.View[Msg] {
+  let content_width = model.window.content_width()
+  let list_height = model.window.list_height(status=model.status != "")
+  let list : @moui.View[Msg] = match model.screen {
+    Base64Draft(draft) =>
+      base64_draft_panel(draft, width=content_width, height=list_height)
+    _ => candidate_list(model, width=content_width, height=list_height)
   }
   let children : Array[@moui.View[Msg]] = [
     text_field(
@@ -386,7 +502,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
       on_submit=Some(Confirm),
       on_cancel=Clear,
       key=QUERY_FIELD_KEY,
-      placeholder="搜索本机程序或系统项，或输入 = 计算",
+      placeholder="搜索本机程序或系统项，或输入 = 计算、b64 编解码",
       variant=@style.TextFieldVariant::Outline,
       width=content_width,
       height=INPUT_HEIGHT,

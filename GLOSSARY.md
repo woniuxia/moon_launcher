@@ -27,8 +27,8 @@ _Avoid_: Match, hit, option
 
 **Screen**:
 What the query puts on the launcher right now: no **catalog**, no match, the
-**calculation draft**, or the matching **candidates** with a highlight that is
-always inside them.
+**calculation draft**, the **base64 draft**, or the matching **candidates** with
+a highlight that is always inside them.
 _Avoid_: View, state, list
 
 **Calculation mode**:
@@ -49,6 +49,30 @@ _Avoid_: Formula, input, query
 The formatted numeric value of a valid **expression**; copying the result writes
 that text to the system clipboard.
 _Avoid_: Output, answer
+
+**Base64 conversion**:
+The query state entered by a leading `b64 `; **candidates** are hidden and the
+list shows only the **base64 draft**. The trailing space belongs to the prefix,
+so a **launcher entry** whose name merely starts with `b64` stays a
+**candidate**.
+_Avoid_: Encoding mode, cipher, developer tool
+
+**Payload**:
+The text after the `b64 ` prefix with surrounding whitespace removed, read the
+same way an **expression** is; it is what the **base64 draft** converts.
+_Avoid_: Input, argument, query
+
+**Conversion direction**:
+Whether a **base64 draft** encodes its **payload** or decodes it, decided by the
+payload alone: text that already reads as base64 and decodes to valid UTF-8 is
+decoded, every other payload is encoded. Text that is itself valid base64 of
+valid UTF-8 therefore has no encoding.
+_Avoid_: Mode, operation, action
+
+**Converted text**:
+What a **base64 draft** shows and what copying writes to the system clipboard:
+either the base64 of the **payload** or the text that payload decodes to.
+_Avoid_: Result, output, answer
 
 **Window**:
 The launcher's window — its title and the rectangle it opens at — and the layout

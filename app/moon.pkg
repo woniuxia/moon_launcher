@@ -1,5 +1,6 @@
 import {
   "huahua/moon_launcher",
+  "huahua/moon_launcher/b64",
   "huahua/moon_launcher/calc",
   "wzzc-dev/moui",
   "wzzc-dev/moui/core",

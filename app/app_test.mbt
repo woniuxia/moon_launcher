@@ -31,7 +31,7 @@ fn candidate_names(model : @app.Model) -> Array[String] {
 fn highlighted(model : @app.Model) -> Int32 {
   match model.screen {
     @app.Candidates(_, selected) => selected
-    @app.Draft(_) => 0
+    @app.CalculationDraft(_) => 0
     _ => -1
   }
 }
@@ -40,7 +40,7 @@ fn highlighted(model : @app.Model) -> Int32 {
 /// The calculation draft row, when the screen is one.
 fn draft_of(model : @app.Model) -> @calc.CalculationDraft? {
   match model.screen {
-    @app.Draft(draft) => Some(draft)
+    @app.CalculationDraft(draft) => Some(draft)
     _ => None
   }
 }

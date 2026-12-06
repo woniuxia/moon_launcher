@@ -39,6 +39,8 @@ moon run cmd/main # 运行 cmd/main 入口
 
 查询以 `=` 开头时进入计算模式，应用候选隐藏，列表只剩一条计算草稿行：等号后面的内容按 `+`、`-`、`*`、`/`、`%`、`^`（右结合）和括号实时求值，数字支持小数点与科学计数法（`1e3`、`1.5E-3`），结果显示在草稿行上并展开成完整十进制；`Enter` 或点击草稿行把结果写入剪贴板；算式不完整、除数为 0 或结果超出范围时，草稿行显示对应原因，不覆盖剪贴板。`Esc` 清空查询并退出计算模式。
 
+查询以 `b64 ` 开头时进入 base64 编解码，候选同样隐藏，列表位置只剩草稿区。方向由载荷自己决定：能按 base64 解码、且解出的字节是合法 UTF-8 就解码，否则编码；标准字母表先试，失败再试 URL-safe（`-_`），所以 JWT 片段这类载荷不用额外语法。草稿区第一行是方向与字符数（`已编码 · 8 字符`），下面是多行可滚动的结果，超过 2000 字符只渲染开头并给出总长；`Enter` 把完整结果（不是屏幕上截断的那段）写入剪贴板。前缀必须紧跟空格，所以 `b64tool` 这类程序名照常走目录过滤；载荷和算式一样去掉首尾空白，因此没法编码首尾带空格的文本。代价是 `aGVsbG8=` 这种既是合法 base64、解出来又是合法 UTF-8 的文本只能被解码，不能再编码一次。
+
 搜索框的焦点 key 是 `app.QUERY_FIELD_KEY`。`windows_skia/` 和 `web_wasm/` 在创建 runtime 后调用 `AppRuntime::focus_key`，所以窗口一出现就能直接打字。快捷键、过滤和候选列表都在 `app/` 内完成，入口只负责把初始焦点、目录和平台能力交给 `app.program`。
 
 ### 候选项从哪来
@@ -85,7 +87,7 @@ SkLoadICU: datafile '...\_build\native\debug\build\windows_skia\icudtl.dat' is m
 
 moui_skia 静态链的是 Skia 自带的 ICU（`SK_USING_THIRD_PARTY_ICU`），`SkLoadICU()` 只在 exe 所在目录找 `icudtl.dat`，读不到就打印上面那句，ICU 数据没进内存，断行、双向文本和字素切分退回简化实现。数据文件（约 10 MB）随 Skia 包落在 `.mooncakes\wzzc-dev\moui_skia\.skia-cache` 里，`moon build` 没有链接后拷贝钩子，所以这一步手动补；`moon clean` 或重新下载 Skia 包之后要再跑一次。
 
-CI（`.github/workflows/stable_check.yml`）只在纯 MoonBit 的包（根包、`app`、`calc`、`win_platform`）上跑测试，不构建 GUI 入口和 Win32 stub 包：前者要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来；后者要真的调 Win32。
+CI（`.github/workflows/stable_check.yml`）只在纯 MoonBit 的包（根包、`app`、`b64`、`calc`、`win_platform`）上跑测试，不构建 GUI 入口和 Win32 stub 包：前者要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来；后者要真的调 Win32。
 
 ### 打包（免安装 zip）
 
@@ -124,6 +126,7 @@ scripts/              # mise postinstall 脚本
 cmd/main/             # 终端入口包
 app/                  # MoUI 应用逻辑（Program / View / update）＋窗口几何（window.mbt）
 calc/                 # 计算模式：分词、表达式解析、结果格式化
+b64/                  # base64 编解码：前缀解析、方向判定、标准/URL-safe 回退
 web_wasm/             # 浏览器入口（wasm-gc + WebGPU）
 windows_skia/         # Windows 原生入口（Skia）
 win_platform/         # 不碰 Win32 的平台知识：状态码措辞、显示器几何、固定系统项
