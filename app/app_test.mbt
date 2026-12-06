@@ -38,7 +38,7 @@ fn highlighted(model : @app.Model) -> Int32 {
 
 ///|
 /// The calculation draft row, when the screen is one.
-fn draft_of(model : @app.Model) -> @moon_launcher.CalculationDraft? {
+fn draft_of(model : @app.Model) -> @calc.CalculationDraft? {
   match model.screen {
     @app.Draft(draft) => Some(draft)
     _ => None

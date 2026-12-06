@@ -3,7 +3,7 @@ test "a leading equals sign shows only the calculation draft" {
   let model = @app.update(@app.Model::new(), @app.QueryChanged("=1+2"))
   assert_eq(candidate_names(model).length(), 0)
   assert_eq(highlighted(model), 0)
-  assert_eq(draft_of(model).unwrap().outcome, @moon_launcher.Value(3.0))
+  assert_eq(draft_of(model).unwrap().outcome, @calc.Value(3.0))
   assert_eq(highlighted(@app.update(model, @app.Next)), 0)
   assert_eq(highlighted(@app.update(model, @app.Previous)), 0)
 }
@@ -19,7 +19,7 @@ test "enter copies a valid calculation result" {
   let confirmed = @app.update(model, @app.Confirm)
   assert_eq(copied.val, "3")
   assert_eq(confirmed.status, "已复制 3")
-  assert_eq(draft_of(confirmed).unwrap().outcome, @moon_launcher.Value(3.0))
+  assert_eq(draft_of(confirmed).unwrap().outcome, @calc.Value(3.0))
 }
 
 ///|
@@ -30,7 +30,7 @@ test "a scientific notation expression copies its plain result" {
     true
   })
   let model = @app.update(model, @app.QueryChanged("=1.5e3"))
-  assert_eq(draft_of(model).unwrap().outcome, @moon_launcher.Value(1500.0))
+  assert_eq(draft_of(model).unwrap().outcome, @calc.Value(1500.0))
   let confirmed = @app.update(model, @app.Confirm)
   assert_eq(copied.val, "1500")
   assert_eq(confirmed.status, "已复制 1500")
@@ -59,7 +59,7 @@ test "enter ignores an unfinished expression" {
   assert_eq(confirmed.status, "")
   assert_eq(
     draft_of(confirmed).unwrap().outcome,
-    @moon_launcher.Failed(@moon_launcher.IncompleteExpression),
+    @calc.Failed(@calc.IncompleteExpression),
   )
 }
 

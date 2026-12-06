@@ -56,12 +56,11 @@ pub fn evaluate_calculation(expression : String) -> CalculationOutcome {
 }
 
 ///|
-/// Render a finite result without exponent notation, at most 10 decimal
-/// places, and without trailing zeros (`3`, `0.3`, `0.0000000001`).
+/// Render a result without exponent notation, at most 10 decimal places, and
+/// without trailing zeros (`3`, `0.3`, `0.0000000001`). `CalculationOutcome::Value`
+/// only ever carries a value that passed `checked`, so this formats whatever it
+/// is given; saying "cannot compute" is the app's job, not the domain's.
 pub fn format_calculation(value : Double) -> String {
-  if !value.is_finite() {
-    return "无法计算"
-  }
   if value == 0.0 {
     return "0"
   }

@@ -15,7 +15,7 @@ pub(all) enum Screen {
   /// The catalog exists but the query matches none of it.
   NoMatches
   /// Calculation mode: exactly one row, the draft, always selected.
-  Draft(@moon_launcher.CalculationDraft)
+  Draft(@calc.CalculationDraft)
   /// Candidate rows, best first, with the highlight already inside the range.
   Candidates(Array[@moon_launcher.LauncherEntry], Int32)
 }
@@ -40,7 +40,7 @@ fn resolve_screen(
   query : String,
   desired : Int32,
 ) -> Screen {
-  match @moon_launcher.calculation_draft(query) {
+  match @calc.calculation_draft(query) {
     Some(draft) => Draft(draft)
     None => {
       let candidates = @moon_launcher.filter_entries(entries, query)
@@ -208,13 +208,10 @@ fn open_entry(model : Model, entry : @moon_launcher.LauncherEntry) -> Model {
 ///|
 /// Enter or click on the calculation row copies a valid result. An unfinished
 /// or invalid expression stays on screen and does nothing.
-fn confirm_draft(
-  model : Model,
-  draft : @moon_launcher.CalculationDraft,
-) -> Model {
+fn confirm_draft(model : Model, draft : @calc.CalculationDraft) -> Model {
   match draft.outcome {
-    @moon_launcher.Value(value) => {
-      let result = @moon_launcher.format_calculation(value)
+    @calc.Value(value) => {
+      let result = @calc.format_calculation(value)
       if (model.clipboard_write)(result) {
         { ..model, status: "已复制 \{result}", }
       } else {
@@ -226,21 +223,21 @@ fn confirm_draft(
 }
 
 ///|
-fn draft_title(draft : @moon_launcher.CalculationDraft) -> String {
+fn draft_title(draft : @calc.CalculationDraft) -> String {
   match draft.outcome {
-    @moon_launcher.Waiting => "输入算式"
-    @moon_launcher.Value(value) => @moon_launcher.format_calculation(value)
-    @moon_launcher.Failed(error) => calculation_error_label(error)
+    @calc.Waiting => "输入算式"
+    @calc.Value(value) => @calc.format_calculation(value)
+    @calc.Failed(error) => calculation_error_label(error)
   }
 }
 
 ///|
-fn calculation_error_label(error : @moon_launcher.CalculationError) -> String {
+fn calculation_error_label(error : @calc.CalculationError) -> String {
   match error {
-    @moon_launcher.IncompleteExpression => "算式不完整"
-    @moon_launcher.UnexpectedToken => "无法解析算式"
-    @moon_launcher.DivisionByZero => "除数不能为 0"
-    @moon_launcher.NonFiniteResult => "结果超出范围"
+    @calc.IncompleteExpression => "算式不完整"
+    @calc.UnexpectedToken => "无法解析算式"
+    @calc.DivisionByZero => "除数不能为 0"
+    @calc.NonFiniteResult => "结果超出范围"
   }
 }
 

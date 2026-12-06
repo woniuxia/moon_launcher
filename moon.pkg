@@ -1,3 +1,2 @@
-import {
-  "moonbitlang/core/math",
-}
+// The root package is plain core MoonBit: catalog parsing, matching and the
+// menu preview. The calculator lives in huahua/moon_launcher/calc.

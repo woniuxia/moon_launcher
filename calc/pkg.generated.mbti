@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "huahua/moon_launcher/calc"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn calculation_draft(String) -> CalculationDraft?
+
+pub fn evaluate_calculation(String) -> CalculationOutcome
+
+pub fn format_calculation(Double) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CalculationError {
+  IncompleteExpression
+  UnexpectedToken
+  DivisionByZero
+  NonFiniteResult
+}
+
+// Types and methods
+pub(all) struct CalculationDraft {
+  expression : String
+  outcome : CalculationOutcome
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CalculationOutcome {
+  Waiting
+  Value(Double)
+  Failed(CalculationError)
+}
+
+// Type aliases
+
+// Traits

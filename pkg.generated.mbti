@@ -1,18 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "huahua/moon_launcher"
 
-import {
-  "moonbitlang/core/debug",
-}
-
 // Values
-pub fn calculation_draft(String) -> CalculationDraft?
-
-pub fn evaluate_calculation(String) -> CalculationOutcome
-
 pub fn filter_entries(Array[LauncherEntry], String) -> Array[LauncherEntry]
-
-pub fn format_calculation(Double) -> String
 
 pub fn move_selection(Int32, Int32, Int32) -> Int32
 
@@ -21,27 +11,8 @@ pub fn parse_catalog(String) -> Array[LauncherEntry]
 pub fn render_menu(Array[LauncherEntry], Int32) -> String
 
 // Errors
-#derive(Eq, @debug.Debug)
-pub(all) suberror CalculationError {
-  IncompleteExpression
-  UnexpectedToken
-  DivisionByZero
-  NonFiniteResult
-}
 
 // Types and methods
-pub(all) struct CalculationDraft {
-  expression : String
-  outcome : CalculationOutcome
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum CalculationOutcome {
-  Waiting
-  Value(Double)
-  Failed(CalculationError)
-}
-
 pub(all) struct LauncherEntry {
   name : String
   target : String
