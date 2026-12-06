@@ -41,12 +41,13 @@ fn resolve_screen(
   entries : Array[@moon_launcher.LauncherEntry],
   query : String,
   desired : Int32,
+  pasted : String?,
 ) -> Screen {
   match @calc.calculation_draft(query) {
     Some(draft) => CalculationDraft(draft)
     None =>
       match @b64.base64_draft(query) {
-        Some(draft) => Base64Draft(draft)
+        Some(draft) => Base64Draft(seed_base64_draft(draft, pasted))
         None => {
           let candidates = @moon_launcher.filter_entries(entries, query)
           if candidates.is_empty() {
@@ -68,6 +69,23 @@ fn resolve_screen(
 }
 
 ///|
+/// A base64 draft with an empty payload reads the seeded clipboard text, so the
+/// screen stays a function of the query and `pasted` alone instead of a
+/// function that also reads the clipboard behind the caller's back.
+fn seed_base64_draft(
+  draft : @b64.Base64Draft,
+  pasted : String?,
+) -> @b64.Base64Draft {
+  if draft.payload != "" {
+    return draft
+  }
+  match pasted {
+    Some(text) => @b64.Base64Draft::from_payload(text)
+    None => draft
+  }
+}
+
+///|
 /// Launcher state: the catalog, the live query, the screen the query produces,
 /// and the last opened row.
 pub struct Model {
@@ -83,9 +101,17 @@ pub struct Model {
   /// focus back to the query field. MoUI 0.10.7 has no app-level focus
   /// request.
   row_epoch : Int32
-  /// Injected by the host entry: writes the calculation result to the system
-  /// clipboard and reports whether the platform accepted it.
+  /// Injected by the host entry: writes a result to the system clipboard and
+  /// reports whether the platform accepted it.
   clipboard_write : (String) -> Bool
+  /// Injected by the host entry: starts one clipboard read and hands the text
+  /// to the callback, or `None` when the clipboard holds no text. The callback
+  /// may run later: the browser host answers asynchronously.
+  clipboard_read : ((String?) -> Unit) -> Unit
+  /// The clipboard text a base64 draft was seeded with. A base64 draft whose
+  /// payload is still empty shows this instead, so the screen stays a function
+  /// of the query plus one readable field. Dropped whenever the query changes.
+  pasted : String?
   /// Injected by the host entry: hands a candidate's target to the system
   /// shell. `Err` carries the reason to show in the status line.
   open_target : (String) -> Result[Unit, String]
@@ -102,6 +128,12 @@ pub(all) enum Msg {
   Confirm
   Clear
   Choose(Int32)
+  /// Flip a base64 draft to the other direction. Bound to Alt+Enter and only
+  /// enabled while a base64 draft is on screen.
+  Reverse
+  /// The answer to a clipboard read the program started. `update` alone never
+  /// produces it; the effect dispatches it.
+  ClipboardRead(String?)
 }
 
 ///|
@@ -109,6 +141,7 @@ pub fn Model::new(
   entries~ : Array[@moon_launcher.LauncherEntry] = [],
   window~ : LauncherWindow = LauncherWindow::new(),
   clipboard_write~ : (String) -> Bool = fn(_text) { false },
+  clipboard_read~ : ((String?) -> Unit) -> Unit = fn(deliver) { deliver(None) },
   open_target~ : (String) -> Result[Unit, String] = fn(_target) {
     Err("当前平台不支持打开本机程序")
   },
@@ -118,11 +151,13 @@ pub fn Model::new(
   {
     entries,
     query: "",
-    screen: resolve_screen(entries, "", 0),
+    screen: resolve_screen(entries, "", 0, None),
     status,
     window,
     row_epoch: 0,
     clipboard_write,
+    clipboard_read,
+    pasted: None,
     open_target,
     dismiss,
   }
@@ -132,7 +167,7 @@ pub fn Model::new(
 /// Re-resolve the screen for this model's current query, moving the highlight
 /// to `desired` when the rows allow it.
 fn Model::with_screen(self : Model, desired : Int32) -> Model {
-  let screen = resolve_screen(self.entries, self.query, desired)
+  let screen = resolve_screen(self.entries, self.query, desired, self.pasted)
   { ..self, screen, }
 }
 
@@ -155,7 +190,7 @@ fn selected_entry(model : Model) -> @moon_launcher.LauncherEntry? {
 pub fn update(model : Model, msg : Msg) -> Model {
   match msg {
     QueryChanged(query) => {
-      let next = { ..model, query, status: "", }
+      let next = { ..model, query, status: "", pasted: None, }
       next.with_screen(0)
     }
     Next => step_selection(model, 1)
@@ -171,9 +206,30 @@ pub fn update(model : Model, msg : Msg) -> Model {
           }
       }
     Clear => {
-      let next = { ..model, query: "", status: "", }
+      let next = { ..model, query: "", status: "", pasted: None, }
       next.with_screen(0)
     }
+    Reverse =>
+      match model.screen {
+        Base64Draft(draft) =>
+          { ..model, screen: Base64Draft(draft.reversed()), status: "", }
+        _ => model
+      }
+    ClipboardRead(text) =>
+      match model.screen {
+        Base64Draft(draft) =>
+          if draft.payload != "" {
+            // The user typed a payload while the read was in flight; the typed
+            // one wins and the clipboard answer is dropped.
+            model
+          } else {
+            match text {
+              Some(pasted) => seed_from_clipboard(model, pasted)
+              None => seed_from_clipboard(model, "")
+            }
+          }
+        _ => model
+      }
     Choose(index) =>
       match model.screen {
         // The base64 draft has no row to click; Enter is the copy path.
@@ -240,7 +296,7 @@ fn confirm_calculation_draft(
 ///|
 /// Enter on the base64 draft copies the converted text and reports how many
 /// characters were copied. The draft has no clickable row, so this is the only
-/// copy path; an empty payload does nothing.
+/// copy path; an empty or failed payload does nothing.
 fn confirm_base64_draft(model : Model, draft : @b64.Base64Draft) -> Model {
   match draft.outcome {
     @b64.Converted(_, converted) => {
@@ -251,7 +307,51 @@ fn confirm_base64_draft(model : Model, draft : @b64.Base64Draft) -> Model {
         { ..model, status: "复制失败 · \{size} 字符", }
       }
     }
-    @b64.Waiting => model
+    @b64.Waiting | @b64.Failed(_, _) => model
+  }
+}
+
+///|
+/// Put clipboard text into the model as the base64 payload and re-resolve. Text
+/// that is empty after trimming counts as no text: a base64 payload cannot be
+/// whitespace, the same way an empty **expression** is not a calculation.
+fn seed_from_clipboard(model : Model, text : String) -> Model {
+  let trimmed = text.trim().to_owned()
+  if trimmed.is_empty() {
+    return { ..model, pasted: None, status: "剪贴板里没有文本", }
+  }
+  let seeded = { ..model, pasted: Some(trimmed), }
+  {
+    ..seeded.with_screen(0),
+    status: "已从剪贴板读取 \{trimmed.char_length()} 字符",
+  }
+}
+
+///|
+/// The program's update: the same state transitions as `update`, plus the one
+/// message whose work is a host side effect. Kept beside `update` so a test can
+/// drive the state machine without an effect runner, and so the request lives
+/// in exactly one place.
+///
+/// Enter on an empty base64 payload asks for the clipboard: that is the only
+/// way to convert text that is already copied, and it cannot be confused with
+/// copying, because there is nothing on screen to copy yet.
+pub fn update_with_effects(
+  model : Model,
+  msg : Msg,
+) -> (Model, @moui.Effect[Msg]) {
+  let reads_clipboard = match (msg, model.screen) {
+    (Confirm, Base64Draft(draft)) => draft.payload == ""
+    _ => false
+  }
+  let next = update(model, msg)
+  if reads_clipboard {
+    let effect = @moui.Effect::dispatch(fn(dispatch) {
+      (model.clipboard_read)(fn(text) { dispatch(ClipboardRead(text)) })
+    })
+    (next, effect)
+  } else {
+    (next, @moui.Effect::none())
   }
 }
 
@@ -327,7 +427,13 @@ fn candidate_row(
 /// selection move while the caret stays in the field. Both arrows share the
 /// `Activate` intent: no host path dispatches it as a shortcut (Ctrl+C maps to
 /// `Interrupt`, so reusing that intent would hijack copy).
-fn key_commands() -> Array[@moui.ProgramCommand[Msg]] {
+fn key_commands(model : Model) -> Array[@moui.ProgramCommand[Msg]] {
+  // Reversing only means something while a base64 draft is on screen, so the
+  // command is disabled everywhere else instead of firing on an unrelated row.
+  let reversing = match model.screen {
+    Base64Draft(_) => true
+    _ => false
+  }
   [
     @moui.ProgramCommand::new(
       command=@core.ActionCommand::new(
@@ -352,6 +458,20 @@ fn key_commands() -> Array[@moui.ProgramCommand[Msg]] {
         shortcut=Some(@core.KeyboardShortcut::new(key="Escape")),
       ),
       message=Clear,
+    ),
+    @moui.ProgramCommand::new(
+      command=@core.ActionCommand::new(
+        intent=@core.CommandIntent::Activate,
+        label="Reverse base64 direction",
+        shortcut=Some(
+          @core.KeyboardShortcut::new(
+            key="Enter",
+            modifiers=@core.KeyModifiers::new(alt=true),
+          ),
+        ),
+        enabled=reversing,
+      ),
+      message=Reverse,
     ),
   ]
 }
@@ -386,27 +506,64 @@ fn draft_body(converted : String) -> String {
 }
 
 ///|
-/// The base64 draft: a caption naming the direction and the size of the
-/// converted text, then that text in a scrollable, wrapped body. There is no
+/// Why a base64 draft could not decode. Only a reversal asks for a decode
+/// unconditionally, so these never replace the automatic direction.
+fn base64_error_label(error : @b64.Base64Error) -> String {
+  match error {
+    @b64.Malformed => "不是合法的 base64"
+    @b64.InvalidUtf8 => "解码结果不是 UTF-8 文本"
+  }
+}
+
+///|
+/// What Alt+Enter does to a draft that ended in `direction`: it flips to the
+/// other one.
+fn reverse_hint(direction : @b64.Base64Direction) -> String {
+  match direction {
+    @b64.Encode => "Alt+Enter 解码"
+    @b64.Decode => "Alt+Enter 编码"
+  }
+}
+
+///|
+/// The caption line above a base64 body, or the whole draft while it is still
+/// waiting: the direction, the size and what Alt+Enter would do.
+fn base64_caption(draft : @b64.Base64Draft) -> (String, String?) {
+  match draft.outcome {
+    @b64.Waiting => ("输入要编码或解码的文本", None)
+    @b64.Converted(direction, converted) => {
+      let label = match direction {
+        @b64.Encode => "已编码"
+        @b64.Decode => "已解码"
+      }
+      (
+        "\{label} · \{converted.char_length()} 字符 · \{reverse_hint(direction)}",
+        Some(draft_body(converted)),
+      )
+    }
+    @b64.Failed(direction, error) =>
+      (
+        "\{base64_error_label(error)} · \{draft.payload.char_length()} 字符 · \{reverse_hint(direction)}",
+        Some(draft.payload),
+      )
+  }
+}
+
+///|
+/// The base64 draft: a caption naming the direction, the size and the reversal,
+/// then the payload in a scrollable, wrapped body. A failed decode keeps the
+/// payload on screen so the user can see what could not be read. There is no
 /// clickable row here, so `Enter` is the only copy path.
 fn base64_draft_panel(
   draft : @b64.Base64Draft,
   width~ : Double,
   height~ : Double,
 ) -> @moui.View[Msg] {
-  match draft.outcome {
-    @b64.Waiting =>
-      center(
-        text("输入要编码或解码的文本", role=@style.TextRole::Caption),
-        width~,
-        height~,
-      )
-    @b64.Converted(direction, converted) => {
-      let size = converted.char_length()
-      let caption = match direction {
-        @b64.Encode => "已编码 · \{size} 字符"
-        @b64.Decode => "已解码 · \{size} 字符"
-      }
+  let (caption, body) = base64_caption(draft)
+  match body {
+    None =>
+      center(text(caption, role=@style.TextRole::Caption), width~, height~)
+    Some(converted) =>
       column(
         [
           text(
@@ -417,7 +574,7 @@ fn base64_draft_panel(
             ellipsis=true,
           ),
           scroll_view(
-            text(draft_body(converted), wrap=true, width~),
+            text(converted, wrap=true, width~),
             width~,
             height=height - STATUS_HEIGHT - STACK_GAP,
             shows_indicator=true,
@@ -425,7 +582,6 @@ fn base64_draft_panel(
         ],
         spacing=STACK_GAP,
       )
-    }
   }
 }
 
@@ -528,22 +684,29 @@ pub fn program(
   entries~ : Array[@moon_launcher.LauncherEntry] = [],
   window~ : LauncherWindow = LauncherWindow::new(),
   clipboard_write~ : (String) -> Bool = fn(_text) { false },
+  clipboard_read~ : ((String?) -> Unit) -> Unit = fn(deliver) { deliver(None) },
   open_target~ : (String) -> Result[Unit, String] = fn(_target) {
     Err("当前平台不支持打开本机程序")
   },
   dismiss~ : () -> Unit = fn() { () },
   status~ : String = "",
 ) -> @moui.Program[Model, Msg] {
-  @moui.Program::simple(
-    init=Model::new(
-      entries~,
-      window~,
-      clipboard_write~,
-      open_target~,
-      dismiss~,
-      status~,
-    ),
-    update~,
+  @moui.Program::new(
+    init=fn() {
+      (
+        Model::new(
+          entries~,
+          window~,
+          clipboard_write~,
+          clipboard_read~,
+          open_target~,
+          dismiss~,
+          status~,
+        ),
+        @moui.Effect::none(),
+      )
+    },
+    update=update_with_effects,
     view~,
-  ).with_commands(commands=_model => key_commands())
+  ).with_commands(commands=model => key_commands(model))
 }

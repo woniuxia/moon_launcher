@@ -76,6 +76,7 @@ test "encoding round-trips through decoding" {
       @b64.Converted(@b64.Encode, text) => text
       @b64.Converted(@b64.Decode, _) =>
         fail("decoded \{case} instead of encoding it")
+      @b64.Failed(_, _) => fail("failed to convert \{case}")
       @b64.Waiting => fail("waiting instead of encoding \{case}")
     }
     assert_eq(
@@ -83,4 +84,48 @@ test "encoding round-trips through decoding" {
       @b64.Converted(@b64.Decode, case),
     )
   }
+}
+
+///|
+test "a draft can be seeded from a payload without the prefix" {
+  let draft = @b64.Base64Draft::from_payload("aGVsbG8=")
+  assert_eq(draft.payload, "aGVsbG8=")
+  assert_eq(draft.outcome, @b64.Converted(@b64.Decode, "hello"))
+}
+
+///|
+test "reversing a decode encodes the payload it decoded" {
+  let draft = @b64.base64_draft("b64 aGVsbG8=").unwrap()
+  let reversed = draft.reversed()
+  assert_eq(reversed.payload, "aGVsbG8=")
+  assert_eq(reversed.outcome, @b64.Converted(@b64.Encode, "YUdWc2JHOD0="))
+}
+
+///|
+test "reversing an encode forces a decode and explains the failure" {
+  let malformed = @b64.base64_draft("b64 hello").unwrap().reversed()
+  assert_eq(malformed.outcome, @b64.Failed(@b64.Decode, @b64.Malformed))
+  let notText = @b64.base64_draft("b64 test").unwrap().reversed()
+  assert_eq(notText.outcome, @b64.Failed(@b64.Decode, @b64.InvalidUtf8))
+}
+
+///|
+test "reversing reports the alphabet that got furthest" {
+  // `abc-` is rejected by the standard alphabet but decodes under the URL-safe
+  // one into bytes that are not UTF-8, so the reason worth showing is the UTF-8
+  // one rather than "not base64".
+  let draft = @b64.Base64Draft::from_payload("abc-").reversed()
+  assert_eq(draft.outcome, @b64.Failed(@b64.Decode, @b64.InvalidUtf8))
+}
+
+///|
+test "reversing a failed draft goes back to the direction that worked" {
+  let failed = @b64.base64_draft("b64 test").unwrap().reversed()
+  assert_eq(failed.reversed().outcome, @b64.Converted(@b64.Encode, "dGVzdA=="))
+}
+
+///|
+test "reversing an empty payload is a no-op" {
+  let waiting = @b64.base64_draft("b64 ").unwrap()
+  assert_eq(waiting.reversed().outcome, @b64.Waiting)
 }

@@ -58,16 +58,30 @@ so a **launcher entry** whose name merely starts with `b64` stays a
 _Avoid_: Encoding mode, cipher, developer tool
 
 **Payload**:
-The text after the `b64 ` prefix with surrounding whitespace removed, read the
-same way an **expression** is; it is what the **base64 draft** converts.
+The text a **base64 draft** converts: the text after the `b64 ` prefix, or the
+clipboard text when that prefix stands alone. Surrounding whitespace is removed
+either way, read the same way an **expression** is.
 _Avoid_: Input, argument, query
 
 **Conversion direction**:
 Whether a **base64 draft** encodes its **payload** or decodes it, decided by the
 payload alone: text that already reads as base64 and decodes to valid UTF-8 is
 decoded, every other payload is encoded. Text that is itself valid base64 of
-valid UTF-8 therefore has no encoding.
+valid UTF-8 therefore has no encoding until it is **reversed**.
 _Avoid_: Mode, operation, action
+
+**Reversal**:
+Asking a **base64 draft** for the other **conversion direction** (Alt+Enter). A
+forced decode the **payload** cannot take leaves that payload on screen with the
+reason, and reversing again returns to the direction that worked.
+_Avoid_: Toggle, swap, flip mode
+
+**Clipboard payload**:
+What a **base64 draft** takes as its **payload** when the query is the `b64 `
+prefix and nothing else: one clipboard read, trimmed, kept until the query
+changes. A **payload** typed into the query always wins over a read still in
+flight.
+_Avoid_: Paste buffer, stash, input source
 
 **Converted text**:
 What a **base64 draft** shows and what copying writes to the system clipboard:

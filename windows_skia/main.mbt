@@ -31,6 +31,19 @@ fn main {
       })
     copied
   }
+  // Reading is asked for once per request and answers through the callback:
+  // Win32 has the text already, the browser has to wait for the user's
+  // permission-free async read to come back.
+  let read_clipboard = fn(deliver : (String?) -> Unit) {
+    let _ = clipboard
+      .read_text()
+      .start(fn(result) {
+        match result {
+          @services.Success(text) => deliver(Some(text))
+          _ => deliver(None)
+        }
+      })
+  }
   let open_target = fn(target : String) -> Result[Unit, String] {
     @programs.open_target(target)
   }
@@ -40,6 +53,7 @@ fn main {
       entries~,
       window~,
       clipboard_write=write_clipboard,
+      clipboard_read=read_clipboard,
       open_target~,
       dismiss~,
       status=notice,

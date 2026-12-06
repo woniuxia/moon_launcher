@@ -9,6 +9,11 @@ import {
 pub fn base64_draft(String) -> Base64Draft?
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Base64Error {
+  Malformed
+  InvalidUtf8
+}
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -16,16 +21,20 @@ pub(all) enum Base64Direction {
   Encode
   Decode
 }
+pub fn Base64Direction::opposite(Self) -> Self
 
 pub(all) struct Base64Draft {
   payload : String
   outcome : Base64Outcome
 }
+pub fn Base64Draft::from_payload(String) -> Self
+pub fn Base64Draft::reversed(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Base64Outcome {
   Waiting
   Converted(Base64Direction, String)
+  Failed(Base64Direction, Base64Error)
 }
 
 // Type aliases

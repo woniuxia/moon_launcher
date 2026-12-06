@@ -16,10 +16,23 @@ pub fn start() -> Unit {
       })
     copied
   }
+  // The browser answers a clipboard read later, through the same callback: the
+  // program dispatches the result as a message instead of waiting for it.
+  let read_clipboard = fn(deliver : (String?) -> Unit) {
+    let _ = clipboard
+      .read_text()
+      .start(fn(result) {
+        match result {
+          @services.Success(text) => deliver(Some(text))
+          _ => deliver(None)
+        }
+      })
+  }
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program(
       window~,
       clipboard_write=write_clipboard,
+      clipboard_read=read_clipboard,
       status="浏览器版本没有本机程序列表",
     ),
     width=window.width,
