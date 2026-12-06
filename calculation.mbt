@@ -293,7 +293,41 @@ fn read_number(
   for _ in 0..<fraction_digits {
     scale = scale * 10.0
   }
-  (integer + fraction / scale, index)
+  let mut value = integer + fraction / scale
+  // Optional scientific-notation exponent: `1e3`, `1.5E-3`, `2e+4`.
+  if index < text.length() &&
+    (text.get_char(index) == Some('e') || text.get_char(index) == Some('E')) {
+    index = index + 1
+    let mut exponent_sign = 1.0
+    match text.get_char(index) {
+      Some('+') => index = index + 1
+      Some('-') => {
+        exponent_sign = -1.0
+        index = index + 1
+      }
+      _ => ()
+    }
+    let mut exponent = 0.0
+    let mut saw_exponent_digit = false
+    while index < text.length() {
+      let ch = text.get_char(index).unwrap()
+      if !ch.is_ascii_digit() {
+        break
+      }
+      exponent = exponent * 10.0 + (ch.to_int() - '0'.to_int()).to_double()
+      saw_exponent_digit = true
+      index = index + 1
+    }
+    if !saw_exponent_digit {
+      raise UnexpectedToken
+    }
+    // `0e400` stays zero even though `10^400` overflows; every other mantissa
+    // keeps the overflow so `checked` reports `NonFiniteResult`.
+    if value != 0.0 {
+      value = value * @math.pow(10.0, exponent_sign * exponent)
+    }
+  }
+  (value, index)
 }
 
 ///|

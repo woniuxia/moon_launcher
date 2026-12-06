@@ -23,6 +23,20 @@ test "enter copies a valid calculation result" {
 }
 
 ///|
+test "a scientific notation expression copies its plain result" {
+  let copied : Ref[String] = Ref("")
+  let model = @app.Model::new(clipboard_write=fn(text) {
+    copied.val = text
+    true
+  })
+  let model = @app.update(model, @app.QueryChanged("=1.5e3"))
+  assert_eq(model.draft().unwrap().outcome, @moon_launcher.Value(1500.0))
+  let confirmed = @app.update(model, @app.Confirm)
+  assert_eq(copied.val, "1500")
+  assert_eq(confirmed.status, "已复制 1500")
+}
+
+///|
 test "a rejected clipboard write still shows the result" {
   let model = @app.Model::new(clipboard_write=fn(_text) { false })
   let model = @app.update(model, @app.QueryChanged("=6*7"))
