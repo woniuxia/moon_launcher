@@ -44,7 +44,10 @@ _Avoid_: Frequency, score, history
 A rule that takes over the query and puts a **screen** of its own on the
 launcher, with its own Enter action: the leading `=` of a **calculation
 draft**, the leading `b64 ` of a **base64 conversion**, the leading `f ` of a
-**file search**, and the path-or-URL shape of a **path draft**.
+**file search**, and the path-or-URL shape of a **path draft**. Which **query
+commands** exist depends on the host: one that cannot answer a path question has
+no **path draft**, so a path-shaped query keeps filtering the **catalog**
+instead.
 _Avoid_: Mode, provider, plugin, prefix handler
 
 **Screen**:
@@ -78,6 +81,13 @@ the list shows only the **base64 draft**. The trailing space belongs to the pref
 so a **launcher entry** whose name merely starts with `b64` stays a
 **candidate**.
 _Avoid_: Encoding mode, cipher, developer tool
+
+**Base64 draft**:
+The draft a **base64 conversion** puts on screen: a line naming the **conversion
+direction**, the size of the **converted text** and the **reversal**, over that
+converted text itself. Unlike a **calculation draft** it is not a row, so
+nothing on it can be clicked; copying is Enter's job alone.
+_Avoid_: Output pane, preview, result row
 
 **Payload**:
 The text a **base64 draft** converts: the text after the `b64 ` prefix, or the
