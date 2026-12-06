@@ -25,15 +25,37 @@ _Avoid_: Index, database, app list
 A **launcher entry** whose name or command matches the current query.
 _Avoid_: Match, hit, option
 
+**Alias**:
+A second name a user gives one **launcher entry** by hand. Hitting an **alias**
+counts as hitting that entry, but the entry's own name still ranks above it.
+_Avoid_: Synonym, tag, nickname
+
+**Pinyin match**:
+A **candidate** match that comes from the pinyin of the entry's name — first
+letters or full spelling — instead of from its literal characters.
+_Avoid_: Fuzzy match, transliteration, romanization
+
+**Usage record**:
+How many times a **launcher entry** has been opened and when it was last opened,
+kept across restarts. It orders **candidates** only inside the same match rank.
+_Avoid_: Frequency, score, history
+
+**Query command**:
+A rule that takes over the query and puts a **screen** of its own on the
+launcher, with its own Enter action: the leading `=` of a **calculation
+draft**, the leading `b64 ` of a **base64 conversion**, the leading `f ` of a
+**file search**, and the path-or-URL shape of a **path draft**.
+_Avoid_: Mode, provider, plugin, prefix handler
+
 **Screen**:
 What the query puts on the launcher right now: no **catalog**, no match, the
-**calculation draft**, the **base64 draft**, or the matching **candidates** with
-a highlight that is always inside them.
+draft a **query command** produces, or the matching **candidates** with a
+highlight that is always inside them.
 _Avoid_: View, state, list
 
 **Calculation mode**:
-The query state entered by a leading `=`; **candidates** are hidden and the list
-shows only the **calculation draft**.
+The **query command** entered by a leading `=`; **candidates** are hidden and
+the list shows only the **calculation draft**.
 _Avoid_: Calculator, math mode
 
 **Calculation draft**:
@@ -51,8 +73,8 @@ that text to the system clipboard.
 _Avoid_: Output, answer
 
 **Base64 conversion**:
-The query state entered by a leading `b64 `; **candidates** are hidden and the
-list shows only the **base64 draft**. The trailing space belongs to the prefix,
+The **query command** entered by a leading `b64 `; **candidates** are hidden and
+the list shows only the **base64 draft**. The trailing space belongs to the prefix,
 so a **launcher entry** whose name merely starts with `b64` stays a
 **candidate**.
 _Avoid_: Encoding mode, cipher, developer tool
@@ -87,6 +109,18 @@ _Avoid_: Paste buffer, stash, input source
 What a **base64 draft** shows and what copying writes to the system clipboard:
 either the base64 of the **payload** or the text that payload decodes to.
 _Avoid_: Result, output, answer
+
+**Path draft**:
+The draft a **query command** puts on screen when the query's shape is an
+absolute path, a UNC path, a home-relative path, or a URL. Enter hands it to the
+system shell; a local path that does not exist stays on screen with the reason.
+_Avoid_: Path mode, path target, open mode
+
+**File search**:
+The **query command** entered by a leading `f `; its **candidates** are files and
+directories under the search roots whose names contain the query. Each one's
+**target** is its absolute path.
+_Avoid_: Find mode, glob, search index
 
 **Window**:
 The launcher's window — its title and the rectangle it opens at — and the layout
