@@ -73,8 +73,17 @@ copy .tools\vcpkg-msvc\installed\x64-windows\lib\libz.lib .tools\vcpkg-msvc\inst
 # 构建 / 运行（每次先导入 MSVC + zlib 环境）
 . .\.mooncakes\wzzc-dev\moui\scripts\windows\msvc_env.ps1
 moon build windows_skia --target native
+.\scripts\setup-skia-icu.ps1                   # 把 Skia 的 icudtl.dat 放到 exe 旁边
 .\_build\native\debug\build\windows_skia\windows_skia.exe
 ```
+
+`setup-skia-icu.ps1` 解决的是启动时的这条提示：
+
+```
+SkLoadICU: datafile '...\_build\native\debug\build\windows_skia\icudtl.dat' is missing.
+```
+
+moui_skia 静态链的是 Skia 自带的 ICU（`SK_USING_THIRD_PARTY_ICU`），`SkLoadICU()` 只在 exe 所在目录找 `icudtl.dat`，读不到就打印上面那句，ICU 数据没进内存，断行、双向文本和字素切分退回简化实现。数据文件（约 10 MB）随 Skia 包落在 `.mooncakes\wzzc-dev\moui_skia\.skia-cache` 里，`moon build` 没有链接后拷贝钩子，所以这一步手动补；`moon clean` 或重新下载 Skia 包之后要再跑一次。
 
 CI（`.github/workflows/stable_check.yml`）只在库包上跑测试，不构建这个 GUI 入口：它需要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来。
 

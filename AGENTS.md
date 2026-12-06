@@ -59,6 +59,7 @@ This is a [MoonBit](https://docs.moonbitlang.com) project.
 | `moon test --update` | 刷新 snapshot |
 | `moon info && moon fmt` | 更新 `.mbti` 接口并格式化 |
 | `moon run cmd/main` | 运行入口（需 GUI 或用户明确要求时才跑） |
+| `.\scripts\setup-skia-icu.ps1` | 构建 `windows_skia` 后把 Skia 的 `icudtl.dat` 拷到 exe 旁边（缺了启动时打印 `SkLoadICU: datafile ... is missing`） |
 | `moon coverage analyze > uncovered.log` | 查看未覆盖代码 |
 | `mise install` / `mise exec -- moon ...` | 安装或使用 mise 托管的工具链 |
 
