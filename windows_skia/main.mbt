@@ -4,6 +4,14 @@
 const LAUNCHER_TITLE : String = "Moon Launcher"
 
 ///|
+/// Launcher window size. Shared by the runtime and the placement hook, which
+/// recognizes the window MoUI is about to create by its size.
+const LAUNCHER_WIDTH : Double = 720.0
+
+///|
+const LAUNCHER_HEIGHT : Double = 480.0
+
+///|
 /// Native Windows entry: same app program, Skia raster renderer, Win32 window,
 /// plus the global Alt+Space hotkey that summons it.
 ///
@@ -47,10 +55,21 @@ fn main {
       dismiss~,
       status=notice,
     ),
-    width=720.0,
-    height=480.0,
+    width=LAUNCHER_WIDTH,
+    height=LAUNCHER_HEIGHT,
   )
   ignore(runtime.focus_key(@app.QUERY_FIELD_KEY))
+  // MoUI creates the window without a position and shows it immediately, so the
+  // only place a centered window can come from is the creation itself. The hook
+  // belongs to this thread; `.run()` below is what creates the window.
+  match
+    @window_placement.center_on_create(
+      width=LAUNCHER_WIDTH.to_int(),
+      height=LAUNCHER_HEIGHT.to_int(),
+    ) {
+    Ok(_) => ()
+    Err(reason) => println("窗口居中不可用：\{reason}")
+  }
   @apphost.run_app(LAUNCHER_TITLE, runtime)
   .render_all(
     @render_skia.from_env(platform=@render_skia.NativeGpuPlatform::Windows),

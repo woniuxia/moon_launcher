@@ -87,6 +87,14 @@ moui_skia 静态链的是 Skia 自带的 ICU（`SK_USING_THIRD_PARTY_ICU`），`
 
 CI（`.github/workflows/stable_check.yml`）只在库包上跑测试，不构建这个 GUI 入口：它需要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来。
 
+### 居中显示
+
+MoUI 0.10.7 建主窗口时没有位置参数：窗口按 `CW_USEDEFAULT` 落在左上角附近，而且带 `WS_VISIBLE` 一次性创建出来，创建之后再移动，用户会先看到它出现在左上角再跳到中间。`win_placement/` 于是在建窗口的那一刻动手——装一个一次性的线程级 CBT 钩子，在 `HCBT_CREATEWND` 里改写 `CREATESTRUCT` 的坐标，窗口第一次出现就已经在正中。
+
+- 钩子装在创建窗口的那个线程上（`main` 里 `.run()` 之前），只对第一个顶层、尺寸为 720×480 的窗口生效一次，随后自己卸掉。
+- 工作区取鼠标所在那块显示器（屏幕减任务栏），所以副屏也能居中。位置在启动时确定一次，之后 Alt+Space 只切换显隐，不再移动窗口。
+- 读不到工作区或装钩子失败时启动会打印原因，窗口退回 Win32 的默认位置，不影响启动。
+
 ### Alt+Space 呼出
 
 MoUI 0.10.7 没有全局热键 API，所以 `win_hotkey/` 直接调 Win32：独立线程上一个只收消息的隐藏窗口注册 `RegisterHotKey(MOD_ALT, VK_SPACE)`，按下时切换启动器窗口——不在前台就显示并聚焦，已在前台就隐藏，最小化则还原。
@@ -107,5 +115,6 @@ app/                  # MoUI 应用逻辑（Program / View / update）
 web_wasm/             # 浏览器入口（wasm-gc + WebGPU）
 windows_skia/         # Windows 原生入口（Skia）
 win_hotkey/           # Alt+Space 全局热键与窗口隐藏（Win32）
+win_placement/        # 启动时按显示器工作区居中窗口（Win32 CBT 钩子）
 win_programs/         # 本机程序与系统项枚举、ShellExecuteW 打开（Win32）
 ```

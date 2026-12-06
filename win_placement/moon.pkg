@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+}
+
+supported_targets = "native"
+
+options(
+  "native-stub": [ "placement.c" ],
+  targets: { },
+)
