@@ -1,0 +1,44 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "huahua/moon_launcher/jsonfmt"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn json_draft(String) -> JsonDraft?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonDirection {
+  Format
+  Compact
+}
+pub fn JsonDirection::opposite(Self) -> Self
+
+pub(all) struct JsonDraft {
+  payload : String
+  outcome : JsonOutcome
+}
+pub fn JsonDraft::from_payload(String) -> Self
+pub fn JsonDraft::reversed(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonError {
+  Incomplete
+  Malformed(Int32, Int32)
+  TooDeep
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonOutcome {
+  Waiting
+  Converted(JsonDirection, String)
+  Failed(JsonDirection, JsonError)
+}
+
+// Type aliases
+
+// Traits

@@ -43,11 +43,11 @@ _Avoid_: Frequency, score, history
 **Query command**:
 A rule that takes over the query and puts a **screen** of its own on the
 launcher, with its own Enter action: the leading `=` of a **calculation
-draft**, the leading `b64 ` of a **base64 conversion**, the leading `f ` of a
-**file search**, and the path-or-URL shape of a **path draft**. Which **query
-commands** exist depends on the host: one that cannot answer a path question has
-no **path draft**, so a path-shaped query keeps filtering the **catalog**
-instead.
+draft**, the leading `b64 ` of a **base64 conversion**, the leading `json ` of a
+**JSON conversion**, the leading `f ` of a **file search**, and the path-or-URL
+shape of a **path draft**. Which **query commands** exist depends on the host: one
+that cannot answer a path question has no **path draft**, so a path-shaped query
+keeps filtering the **catalog** instead.
 _Avoid_: Mode, provider, plugin, prefix handler
 
 **Screen**:
@@ -90,9 +90,10 @@ nothing on it can be clicked; copying is Enter's job alone.
 _Avoid_: Output pane, preview, result row
 
 **Payload**:
-The text a **base64 draft** converts: the text after the `b64 ` prefix, or the
-clipboard text when that prefix stands alone. Surrounding whitespace is removed
-either way, read the same way an **expression** is.
+The text a draft converts: for a **base64 conversion**, the text after the
+`b64 ` prefix or the clipboard text when that prefix stands alone; for a **JSON
+conversion**, the text after the `json ` prefix, read the same way. Surrounding
+whitespace is removed either way, as it is for an **expression**.
 _Avoid_: Input, argument, query
 
 **Conversion direction**:
@@ -103,22 +104,54 @@ valid UTF-8 therefore has no encoding until it is **reversed**.
 _Avoid_: Mode, operation, action
 
 **Reversal**:
-Asking a **base64 draft** for the other **conversion direction** (Alt+Enter). A
-forced decode the **payload** cannot take leaves that payload on screen with the
-reason, and reversing again returns to the direction that worked.
+Asking a draft for its other direction (Alt+Enter). A **base64 draft** forced to
+decode a **payload** it cannot take leaves that payload on screen with the
+reason; a **JSON draft** whose payload does not parse fails in both directions,
+and reversing again returns to the direction that worked.
 _Avoid_: Toggle, swap, flip mode
 
 **Clipboard payload**:
-What a **base64 draft** takes as its **payload** when the query is the `b64 `
-prefix and nothing else: one clipboard read, trimmed, kept until the query
-changes. A **payload** typed into the query always wins over a read still in
-flight.
+What a draft takes as its **payload** when its prefix stands alone as the whole
+query: one clipboard read, trimmed, kept until the query changes. A **payload**
+typed into the query always wins over a read still in flight.
 _Avoid_: Paste buffer, stash, input source
 
 **Converted text**:
-What a **base64 draft** shows and what copying writes to the system clipboard:
-either the base64 of the **payload** or the text that payload decodes to.
+What a draft shows and what copying writes to the system clipboard: for a
+**base64 draft**, either the base64 of the **payload** or the text that payload
+decodes to; for a **JSON draft**, the payload re-emitted by **formatting** or
+**compaction**.
 _Avoid_: Result, output, answer
+
+**JSON conversion**:
+The **query command** entered by a leading `json `; **candidates** are hidden and
+the list shows only the **JSON draft**. The trailing space belongs to the prefix,
+so a **launcher entry** whose name merely starts with `json` stays a
+**candidate**.
+_Avoid_: JSON mode, formatter, beautifier
+
+**JSON draft**:
+The draft a **JSON conversion** puts on screen: a line naming the **JSON
+direction**, the size of the **converted text** and the **reversal**, over that
+text itself in a monospaced, scrollable body. Like a **base64 draft** it is not a
+row, so nothing on it can be clicked.
+_Avoid_: Pretty printer, output pane, preview
+
+**JSON direction**:
+Whether a **JSON draft** formats its **payload** or compacts it. Unlike a
+**conversion direction**, the payload does not decide it: a payload starts out
+formatted, and only a **reversal** asks for the other one.
+_Avoid_: Mode, operation, action
+
+**Formatting**:
+The **JSON direction** a **JSON draft** starts in: the **payload** re-emitted as
+a document indented two spaces per level.
+_Avoid_: Beautify, pretty print, expand
+
+**Compaction**:
+The **JSON direction** opposite to **formatting**: the same **payload** re-emitted
+with no whitespace between tokens outside strings.
+_Avoid_: Minify, flatten, strip
 
 **Path draft**:
 The draft a **query command** puts on screen when the query's shape is an

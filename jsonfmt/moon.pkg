@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/json",
+}
+
+// `classify` matches on `@json.ParseError` so the draft can name the failure in
+// the launcher's own words ("第 3 行第 5 列"). The parser marks that type
+// `#visibility(change_to="abstract")`, so the match raises `alert_visibility`;
+// the alert is silenced here rather than leaving a failed draft with an English
+// sentence. When the variants do become abstract this package stops compiling:
+// that is the intended cue to swap `classify` for whatever accessor the parser
+// ships by then, or for its `to_string()`.
+
+warnings = "-alert-alert_visibility"

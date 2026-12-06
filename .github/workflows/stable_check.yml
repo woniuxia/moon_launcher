@@ -39,8 +39,8 @@ jobs:
 
       - name: moon test
         run: |
-          moon test --target all . app b64 calc win_platform
+          moon test --target all . app b64 calc jsonfmt win_platform
 
       - name: moon test --release
         run: |
-          moon test --target all --release . app b64 calc win_platform
+          moon test --target all --release . app b64 calc jsonfmt win_platform

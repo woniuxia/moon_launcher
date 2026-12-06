@@ -28,6 +28,9 @@ pub(all) enum Screen {
   CalculationDraft(@calc.CalculationDraft)
   /// Base64 conversion mode: a caption and the converted text, no candidate row.
   Base64Draft(@b64.Base64Draft)
+  /// JSON conversion mode: a caption and the formatted or compacted text, no
+  /// candidate row.
+  JsonDraft(@jsonfmt.JsonDraft)
   /// Path or URL mode: exactly one row, the path draft, always selected. The
   /// second field is the reason Enter cannot open the target, or `None` when it
   /// can - a local path that does not exist, as the injected probe reported it.
@@ -129,6 +132,35 @@ fn seed_base64_draft(
   match pasted {
     Some(text) => @b64.Base64Draft::from_payload(text)
     None => draft
+  }
+}
+
+///|
+/// A JSON draft with an empty payload reads the seeded clipboard text, for the
+/// same rule a base64 draft follows: the screen stays a function of the query
+/// and `pasted` alone.
+fn seed_json_draft(
+  draft : @jsonfmt.JsonDraft,
+  pasted : String?,
+) -> @jsonfmt.JsonDraft {
+  if draft.payload != "" {
+    return draft
+  }
+  match pasted {
+    Some(text) => @jsonfmt.JsonDraft::from_payload(text)
+    None => draft
+  }
+}
+
+///|
+/// The payload of the draft on screen, or `None` when the query did not put a
+/// draft there. Both draft kinds answer a clipboard read the same way, so the two
+/// places that handle one ask this instead of naming each mode.
+fn draft_payload(model : Model) -> String? {
+  match model.screen {
+    Base64Draft(draft) => Some(draft.payload)
+    JsonDraft(draft) => Some(draft.payload)
+    _ => None
   }
 }
 
@@ -242,7 +274,7 @@ fn query_commands(
   file_access : FileAccess?,
   state : @moon_launcher.LauncherState,
 ) -> Array[QueryCommand] {
-  let commands = [calculation_command(), base64_command()]
+  let commands = [calculation_command(), base64_command(), json_command()]
   match file_access {
     Some(access) =>
       commands.push(file_command(search_roots(access, state), access.list_dir))
@@ -327,6 +359,33 @@ fn base64_command() -> QueryCommand {
       match model.screen {
         // The base64 draft has no row to click; Enter is the copy path.
         Base64Draft(_) => Some(model)
+        _ => None
+      }
+    },
+  }
+}
+
+///|
+/// The JSON command: a leading `json ` takes over, Enter copies the formatted or
+/// compacted text, and the draft has no row for a click to land on, so a click
+/// does nothing.
+fn json_command() -> QueryCommand {
+  {
+    accept: fn(query, pasted) {
+      match @jsonfmt.json_draft(query) {
+        Some(draft) => Some(JsonDraft(seed_json_draft(draft, pasted)))
+        None => None
+      }
+    },
+    confirm: fn(model) {
+      match model.screen {
+        JsonDraft(draft) => Some(confirm_json_draft(model, draft))
+        _ => None
+      }
+    },
+    choose: fn(model, _index) {
+      match model.screen {
+        JsonDraft(_) => Some(model)
         _ => None
       }
     },
@@ -501,7 +560,7 @@ pub struct Model {
   /// to the callback, or `None` when the clipboard holds no text. The callback
   /// may run later: the browser host answers asynchronously.
   clipboard_read : ((String?) -> Unit) -> Unit
-  /// The clipboard text a base64 draft was seeded with. A base64 draft whose
+  /// The clipboard text a draft was seeded with. A base64 or JSON draft whose
   /// payload is still empty shows this instead, so the screen stays a function
   /// of the query plus one readable field. Dropped whenever the query changes.
   pasted : String?
@@ -532,8 +591,8 @@ pub(all) enum Msg {
   Confirm
   Clear
   Choose(Int32)
-  /// Flip a base64 draft to the other direction. Bound to Alt+Enter and only
-  /// enabled while a base64 draft is on screen.
+  /// Flip a draft to the other direction. Bound to Alt+Enter and only enabled
+  /// while a base64 or JSON draft is on screen.
   Reverse
   /// The answer to a clipboard read the program started. `update` alone never
   /// produces it; the effect dispatches it.
@@ -714,12 +773,14 @@ pub fn update(model : Model, msg : Msg) -> Model {
       match model.screen {
         Base64Draft(draft) =>
           { ..model, screen: Base64Draft(draft.reversed()), status: "", }
+        JsonDraft(draft) =>
+          { ..model, screen: JsonDraft(draft.reversed()), status: "", }
         _ => model
       }
     ClipboardRead(text) =>
-      match model.screen {
-        Base64Draft(draft) =>
-          if draft.payload != "" {
+      match draft_payload(model) {
+        Some(payload) =>
+          if payload != "" {
             // The user typed a payload while the read was in flight; the typed
             // one wins and the clipboard answer is dropped.
             model
@@ -729,7 +790,7 @@ pub fn update(model : Model, msg : Msg) -> Model {
               None => seed_from_clipboard(model, "")
             }
           }
-        _ => model
+        None => model
       }
     Choose(index) =>
       match choose_screen(model, index) {
@@ -909,7 +970,25 @@ fn confirm_base64_draft(model : Model, draft : @b64.Base64Draft) -> Model {
 }
 
 ///|
-/// Put clipboard text into the model as the base64 payload and re-resolve. Text
+/// Enter on the JSON draft copies the formatted or compacted text and reports how
+/// many characters were copied. An empty or failed payload does nothing.
+fn confirm_json_draft(model : Model, draft : @jsonfmt.JsonDraft) -> Model {
+  match draft.outcome {
+    @jsonfmt.Converted(_, converted) => {
+      let size = converted.char_length()
+      copy_to_clipboard(
+        model,
+        text=converted,
+        copied="\{size} 字符",
+        failed="\{size} 字符",
+      )
+    }
+    @jsonfmt.Waiting | @jsonfmt.Failed(_, _) => model
+  }
+}
+
+///|
+/// Put clipboard text into the model as the draft payload and re-resolve. Text
 /// that is empty after trimming counts as no text: a base64 payload cannot be
 /// whitespace, the same way an empty **expression** is not a calculation.
 fn seed_from_clipboard(model : Model, text : String) -> Model {
@@ -930,15 +1009,19 @@ fn seed_from_clipboard(model : Model, text : String) -> Model {
 /// drive the state machine without an effect runner, and so the request lives
 /// in exactly one place.
 ///
-/// Enter on an empty base64 payload asks for the clipboard: that is the only
+/// Enter on an empty draft payload asks for the clipboard: that is the only
 /// way to convert text that is already copied, and it cannot be confused with
 /// copying, because there is nothing on screen to copy yet.
 pub fn update_with_effects(
   model : Model,
   msg : Msg,
 ) -> (Model, @moui.Effect[Msg]) {
-  let reads_clipboard = match (msg, model.screen) {
-    (Confirm, Base64Draft(draft)) => draft.payload == ""
+  let reads_clipboard = match msg {
+    Confirm =>
+      match draft_payload(model) {
+        Some(payload) => payload == ""
+        None => false
+      }
     _ => false
   }
   let next = update(model, msg)
@@ -1111,11 +1194,13 @@ fn candidate_row(
 /// `Activate` intent: no host path dispatches it as a shortcut (Ctrl+C maps to
 /// `Interrupt`, so reusing that intent would hijack copy).
 fn key_commands(model : Model) -> Array[@moui.ProgramCommand[Msg]] {
-  // Reversing only means something while a base64 draft is on screen, so the
-  // command is disabled everywhere else instead of firing on an unrelated row.
-  let reversing = match model.screen {
-    Base64Draft(_) => true
-    _ => false
+  // Reversing only means something while a draft with a direction is on screen,
+  // so the command is disabled everywhere else instead of firing on an unrelated
+  // row.
+  let reversing = draft_payload(model) is Some(_)
+  let reverse_label = match model.screen {
+    JsonDraft(_) => "Reverse JSON direction"
+    _ => "Reverse base64 direction"
   }
   [
     @moui.ProgramCommand::new(
@@ -1145,7 +1230,7 @@ fn key_commands(model : Model) -> Array[@moui.ProgramCommand[Msg]] {
     @moui.ProgramCommand::new(
       command=@core.ActionCommand::new(
         intent=@core.CommandIntent::Activate,
-        label="Reverse base64 direction",
+        label=reverse_label,
         shortcut=Some(
           @core.KeyboardShortcut::new(
             key="Enter",
@@ -1233,16 +1318,18 @@ fn base64_caption(draft : @b64.Base64Draft) -> (String, String?) {
 }
 
 ///|
-/// The base64 draft: a caption naming the direction, the size and the reversal,
-/// then the payload in a scrollable, wrapped body. A failed decode keeps the
-/// payload on screen so the user can see what could not be read. There is no
-/// clickable row here, so `Enter` is the only copy path.
-fn base64_draft_panel(
-  draft : @b64.Base64Draft,
+/// The draft panel both drafts share: a caption row naming what the draft is and
+/// what Enter and Alt+Enter do, over a scrollable, wrapped body. `None` as the
+/// body leaves the caption alone in the middle of the panel, which is how a draft
+/// with nothing to show yet reads. No row here is clickable, so the keys are the
+/// only way to act on one.
+fn draft_panel(
+  caption : String,
+  body : String?,
+  role~ : @style.TextRole,
   width~ : Double,
   height~ : Double,
 ) -> @moui.View[Msg] {
-  let (caption, body) = base64_caption(draft)
   match body {
     None =>
       center(text(caption, role=@style.TextRole::Caption), width~, height~)
@@ -1257,7 +1344,7 @@ fn base64_draft_panel(
             ellipsis=true,
           ),
           scroll_view(
-            text(converted, wrap=true, width~),
+            text(converted, role~, wrap=true, width~),
             width~,
             height=height - STATUS_HEIGHT - STACK_GAP,
             shows_indicator=true,
@@ -1266,6 +1353,79 @@ fn base64_draft_panel(
         spacing=STACK_GAP,
       )
   }
+}
+
+///|
+/// The base64 draft: a caption naming the direction, the size and the reversal,
+/// then the payload in a scrollable, wrapped body. A failed decode keeps the
+/// payload on screen so the user can see what could not be read. The body keeps
+/// the body role it had before the JSON draft shared this panel.
+fn base64_draft_panel(
+  draft : @b64.Base64Draft,
+  width~ : Double,
+  height~ : Double,
+) -> @moui.View[Msg] {
+  let (caption, body) = base64_caption(draft)
+  draft_panel(caption, body, role=@style.TextRole::Body, width~, height~)
+}
+
+///|
+/// Why a JSON draft converted nothing, in the launcher's own words.
+fn json_error_label(error : @jsonfmt.JsonError) -> String {
+  match error {
+    @jsonfmt.Incomplete => "JSON 不完整"
+    @jsonfmt.Malformed(line, column) =>
+      "不是合法的 JSON（第 \{line} 行第 \{column} 列）"
+    @jsonfmt.TooDeep => "JSON 嵌套太深（上限 256 层）"
+  }
+}
+
+///|
+/// What Alt+Enter does to a JSON draft that ended in `direction`: it flips to the
+/// other one.
+fn json_reverse_hint(direction : @jsonfmt.JsonDirection) -> String {
+  match direction {
+    @jsonfmt.Format => "Alt+Enter 压缩"
+    @jsonfmt.Compact => "Alt+Enter 格式化"
+  }
+}
+
+///|
+/// The caption line above a JSON body, or the whole draft while it is still
+/// waiting: the direction, the size and what Alt+Enter would do.
+fn json_caption(draft : @jsonfmt.JsonDraft) -> (String, String?) {
+  match draft.outcome {
+    @jsonfmt.Waiting => ("输入要格式化或压缩的 JSON", None)
+    @jsonfmt.Converted(direction, converted) => {
+      let label = match direction {
+        @jsonfmt.Format => "已格式化"
+        @jsonfmt.Compact => "已压缩"
+      }
+      (
+        "\{label} · \{converted.char_length()} 字符 · \{json_reverse_hint(direction)}",
+        Some(draft_body(converted)),
+      )
+    }
+    @jsonfmt.Failed(direction, error) =>
+      (
+        "\{json_error_label(error)} · \{draft.payload.char_length()} 字符 · \{json_reverse_hint(direction)}",
+        Some(draft.payload),
+      )
+  }
+}
+
+///|
+/// The JSON draft: a caption naming the direction, the size and the reversal,
+/// then the formatted or compacted text in a monospaced, scrollable body, so the
+/// indentation lines up. A payload that did not parse keeps itself on screen so
+/// the user can see what the caption is complaining about.
+fn json_draft_panel(
+  draft : @jsonfmt.JsonDraft,
+  width~ : Double,
+  height~ : Double,
+) -> @moui.View[Msg] {
+  let (caption, body) = json_caption(draft)
+  draft_panel(caption, body, role=@style.TextRole::Mono, width~, height~)
 }
 
 ///|
@@ -1297,7 +1457,7 @@ fn file_note_row(label : String, width~ : Double) -> @moui.View[Msg] {
 
 ///|
 /// The candidate rows, or the calculation draft row: what the launcher shows
-/// under the query field when the query is not a base64 conversion.
+/// under the query field when the query did not put a draft panel there.
 fn candidate_list(
   model : Model,
   width~ : Double,
@@ -1369,7 +1529,7 @@ fn candidate_list(
           ),
         )
       }
-    EmptyCatalog | NoMatches | Base64Draft(_) => ()
+    EmptyCatalog | NoMatches | Base64Draft(_) | JsonDraft(_) => ()
     FileMatches(search, selected) => {
       // The same row shape a candidate has: the name, and the directory it sits
       // in as the secondary text. The mark comes from the rank the search kept
@@ -1432,6 +1592,8 @@ pub fn view(model : Model) -> @moui.View[Msg] {
   let list : @moui.View[Msg] = match model.screen {
     Base64Draft(draft) =>
       base64_draft_panel(draft, width=content_width, height=list_height)
+    JsonDraft(draft) =>
+      json_draft_panel(draft, width=content_width, height=list_height)
     _ => candidate_list(model, width=content_width, height=list_height)
   }
   let children : Array[@moui.View[Msg]] = [
@@ -1441,7 +1603,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
       on_submit=Some(Confirm),
       on_cancel=Clear,
       key=QUERY_FIELD_KEY,
-      placeholder="搜索本机程序或系统项，或输入 = 计算、b64 编解码",
+      placeholder="搜索本机程序或系统项，或输入 = 计算、b64 编解码、json 格式化",
       variant=@style.TextFieldVariant::Outline,
       width=content_width,
       height=INPUT_HEIGHT,
