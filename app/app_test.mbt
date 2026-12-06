@@ -133,7 +133,6 @@ test "an empty catalog shows its own message instead of a filter miss" {
     width=720.0,
     height=480.0,
   )
-  let _ = harness.has_text("Moon Launcher")
   assert_true(harness.has_text("没有读到本机的程序或系统项"))
 }
 
@@ -147,7 +146,6 @@ test "keyed query field takes focus and Enter opens the match" {
     height=480.0,
   )
   let runtime = harness.runtime()
-  assert_true(harness.has_text("Moon Launcher"))
   assert_true(runtime.focus_key(@app.QUERY_FIELD_KEY))
   assert_true(runtime.focused_text_input().focused)
   runtime.dispatch_event(
@@ -177,7 +175,6 @@ test "clicking a candidate selects it and returns focus to the query" {
     width=720.0,
     height=480.0,
   )
-  let _ = harness.has_text("Moon Launcher")
   let runtime = harness.runtime()
   assert_true(runtime.focus_key(@app.QUERY_FIELD_KEY))
   runtime.dispatch_event(

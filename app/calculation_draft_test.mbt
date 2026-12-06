@@ -88,12 +88,10 @@ test "the draft row explains waiting and invalid expressions" {
     @core.AppEvent::TextInput(@core.TextInputEvent::InsertText("=")),
   )
   assert_true(harness.has_text("输入算式"))
-  assert_true(harness.has_text("= 1+2*3"))
   runtime.dispatch_event(
     @core.AppEvent::TextInput(@core.TextInputEvent::InsertText("1/0")),
   )
   assert_true(harness.has_text("除数不能为 0"))
-  assert_true(harness.has_text("= 1/0"))
 }
 
 ///|
@@ -112,9 +110,7 @@ test "typing a calculation renders the result row and enter copies it" {
   runtime.dispatch_event(
     @core.AppEvent::TextInput(@core.TextInputEvent::InsertText("=1+2")),
   )
-  assert_true(harness.has_text("计算草稿"))
   assert_true(harness.has_text("3"))
-  assert_true(harness.has_text("= 1+2"))
   runtime.dispatch_event(
     @core.AppEvent::Keyboard(@core.KeyboardEvent::new(key="Enter")),
   )

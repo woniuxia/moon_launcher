@@ -1,17 +1,5 @@
 ///|
-using @views {
-  card,
-  center,
-  column,
-  divider,
-  row,
-  scroll_view,
-  selectable_list,
-  selectable_list_item,
-  spacer,
-  text,
-  text_field,
-}
+using @views {button, center, column, scroll_view, text, text_field}
 
 ///|
 /// The host focuses this key on startup so the caret is already in the query
@@ -193,15 +181,6 @@ fn draft_title(draft : @moon_launcher.CalculationDraft) -> String {
 }
 
 ///|
-fn draft_detail(draft : @moon_launcher.CalculationDraft) -> String {
-  if draft.expression.is_empty() {
-    "= 1+2*3"
-  } else {
-    "= " + draft.expression
-  }
-}
-
-///|
 fn calculation_error_label(error : @moon_launcher.CalculationError) -> String {
   match error {
     @moon_launcher.IncompleteExpression => "算式不完整"
@@ -238,17 +217,34 @@ fn selected_label(entry : @moon_launcher.LauncherEntry) -> String {
 }
 
 ///|
-fn row_id(epoch : Int32, index : Int32) -> String {
-  "\{epoch}-\{index}"
-}
-
-///|
-fn count_label(count : Int32) -> String {
-  if count == 0 {
-    "无匹配"
+/// One candidate row: a single left-aligned line the whole row can click. The
+/// highlighted row takes the tonal fill so the keyboard selection stays
+/// visible; every other row stays flat until it is hovered.
+fn candidate_row(
+  label : String,
+  index~ : Int32,
+  selected~ : Bool,
+  epoch~ : Int32,
+  width~ : Double,
+  height~ : Double,
+) -> @moui.View[Msg] {
+  let variant = if selected {
+    @style.ButtonVariant::Tonal
   } else {
-    "\{count} 个候选项"
+    @style.ButtonVariant::Ghost
   }
+  button(
+    label,
+    on_click=Choose(index),
+    variant~,
+    width~,
+    height~,
+    label_align=@core.TextAlign::TextStart,
+    ellipsis=true,
+  )
+  // The key carries the epoch so a click rebuilds the rows and the focus trap
+  // hands focus back to the query field (MoUI 0.10.7 has no focus request).
+  .key("row-\{epoch}-\{index}")
 }
 
 ///|
@@ -287,41 +283,51 @@ fn key_commands() -> Array[@moui.ProgramCommand[Msg]] {
 }
 
 ///|
+/// Launcher layout: one query field and the candidate list, nothing else. The
+/// window title already names the program, so no heading, candidate count or
+/// key legend takes a row away from the candidates; the status line appears
+/// only when there is something to report.
 pub fn view(model : Model) -> @moui.View[Msg] {
   let matches = model.matches()
   let draft = model.draft()
   let rows = model.row_count()
-  let content_width = 512.0
-  let list_height = 220.0
-  let selected_id = if model.selected >= 0 && model.selected < rows {
-    row_id(model.row_epoch, model.selected)
-  } else {
-    ""
-  }
-  let items : Array[@views.SelectableListItem[Msg]] = []
+  let content_width = 680.0
+  let input_height = 48.0
+  let row_height = 36.0
+  let row_gap = 2.0
+  let gap = 8.0
+  // The window opens at 720×480; the field and the list share that height so a
+  // status line never pushes the list out of the window.
+  let status_height = if model.status == "" { 0.0 } else { 20.0 + gap }
+  let list_height = 440.0 - input_height - gap - status_height
+  let items : Array[@moui.View[Msg]] = []
   match draft {
     Some(draft) =>
       items.push(
-        selectable_list_item(
-          id=row_id(model.row_epoch, 0),
-          title=draft_title(draft),
-          detail=draft_detail(draft),
-          message=Choose(0),
+        candidate_row(
+          draft_title(draft),
+          index=0,
+          selected=model.selected == 0,
+          epoch=model.row_epoch,
+          width=content_width,
+          height=row_height,
         ),
       )
     None =>
       for index, entry in matches {
         items.push(
-          selectable_list_item(
-            id=row_id(model.row_epoch, index),
-            title=entry.name,
-            detail=entry.target,
-            message=Choose(index),
+          candidate_row(
+            entry.name,
+            index~,
+            selected=model.selected == index,
+            epoch=model.row_epoch,
+            width=content_width,
+            height=row_height,
           ),
         )
       }
   }
-  let results : @moui.View[Msg] = if rows == 0 {
+  let list : @moui.View[Msg] = if rows == 0 {
     let empty = if model.entries.is_empty() {
       "没有读到本机的程序或系统项"
     } else {
@@ -334,65 +340,38 @@ pub fn view(model : Model) -> @moui.View[Msg] {
     )
   } else {
     scroll_view(
-      selectable_list(
-        items,
-        selected=selected_id,
-        width=content_width,
-        row_height=44.0,
-      ),
+      column(items, spacing=row_gap),
       width=content_width,
       height=list_height,
       shows_indicator=true,
     )
   }
-  let hint = match draft {
-    Some(_) => "Enter 复制结果 · Esc 清空"
-    None => "↑↓ 选择 · Enter 打开 · Esc 清空"
-  }
-  let footer : @moui.View[Msg] = if model.status == "" {
-    text(hint, role=@style.TextRole::Caption, width=content_width, height=20.0)
-  } else {
-    text(
-      model.status,
-      role=@style.TextRole::Control,
+  let children : Array[@moui.View[Msg]] = [
+    text_field(
+      model.query,
+      on_input=fn(value) { QueryChanged(value) },
+      on_submit=Some(Confirm),
+      on_cancel=Clear,
+      key=QUERY_FIELD_KEY,
+      placeholder="搜索本机程序或系统项，或输入 = 计算",
+      variant=@style.TextFieldVariant::Outline,
       width=content_width,
-      height=20.0,
-      ellipsis=true,
+      height=input_height,
+    ),
+    list,
+  ]
+  if model.status != "" {
+    children.push(
+      text(
+        model.status,
+        role=@style.TextRole::Caption,
+        width=content_width,
+        height=20.0,
+        ellipsis=true,
+      ),
     )
   }
-  let count = match draft {
-    Some(_) => "计算草稿"
-    None => count_label(matches.length())
-  }
-  let content = column(
-    [
-      row(
-        [
-          text("Moon Launcher", role=@style.TextRole::Title),
-          spacer(weight=1.0),
-          text(count, role=@style.TextRole::Caption),
-        ],
-        spacing=8.0,
-        align=@style.CrossAlign::Center,
-      ).frame(width=content_width),
-      text_field(
-        model.query,
-        on_input=fn(value) { QueryChanged(value) },
-        on_submit=Some(Confirm),
-        on_cancel=Clear,
-        key=QUERY_FIELD_KEY,
-        placeholder="搜索本机程序或系统项，或输入 = 计算",
-        variant=@style.TextFieldVariant::Outline,
-        width=content_width,
-        height=44.0,
-      ),
-      divider(),
-      results,
-      footer,
-    ],
-    spacing=12.0,
-  )
-  center(card(content, width=560.0, height=420.0, padding=24.0).focus_trap())
+  center(column(children, spacing=gap).focus_trap())
 }
 
 ///|
