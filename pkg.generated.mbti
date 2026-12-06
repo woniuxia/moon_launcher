@@ -4,6 +4,8 @@ package "huahua/moon_launcher"
 // Values
 pub fn filter_entries(Array[LauncherEntry], String) -> Array[LauncherEntry]
 
+pub fn match_highlight(LauncherEntry, String) -> MatchHighlight?
+
 pub fn move_selection(Int32, Int32, Int32) -> Int32
 
 pub fn parse_catalog(String) -> Array[LauncherEntry]
@@ -13,11 +15,21 @@ pub fn render_menu(Array[LauncherEntry], Int32) -> String
 // Errors
 
 // Types and methods
+pub(all) struct CharRange {
+  start : Int32
+  end : Int32
+}
+
 pub(all) struct LauncherEntry {
   name : String
   target : String
 }
 pub fn LauncherEntry::new(name~ : String, target~ : String) -> Self
+
+pub(all) struct MatchHighlight {
+  in_name : Bool
+  ranges : Array[CharRange]
+}
 
 // Type aliases
 

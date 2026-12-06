@@ -1,5 +1,15 @@
 ///|
-using @views {button, center, column, scroll_view, text, text_field}
+using @views {
+  button,
+  center,
+  column,
+  padding_edges,
+  row,
+  scroll_view,
+  stack,
+  text,
+  text_field,
+}
 
 ///|
 /// The host focuses this key on startup so the caret is already in the query
@@ -548,11 +558,20 @@ fn selected_label(entry : @moon_launcher.LauncherEntry) -> String {
 }
 
 ///|
-/// One candidate row: a single left-aligned line the whole row can click. The
-/// highlighted row takes the tonal fill so the keyboard selection stays
-/// visible; every other row stays flat until it is hovered.
+/// One candidate row: the name on the left, the target it would open on the
+/// right, over a single line the whole row can click. The highlighted row takes
+/// the tonal fill so the keyboard selection stays visible; every other row stays
+/// flat until it is hovered.
+///
+/// The labels sit on top of a label-less button so the row keeps the button's
+/// hover and press feedback while the text carries the query's marks. Both
+/// columns are declared, so the row adds up to the field's width and neither
+/// column can grow into the other: a long path shortens itself, never the name.
 fn candidate_row(
-  label : String,
+  name : String,
+  target~ : String,
+  name_bands~ : Array[@moon_launcher.CharRange],
+  target_bands~ : Array[@moon_launcher.CharRange],
   index~ : Int32,
   selected~ : Bool,
   epoch~ : Int32,
@@ -564,15 +583,64 @@ fn candidate_row(
   } else {
     @style.ButtonVariant::Ghost
   }
-  button(
-    label,
-    on_click=Choose(index),
-    variant~,
-    width~,
-    height~,
-    label_align=@core.TextAlign::TextStart,
-    ellipsis=true,
-  )
+  let tone = if selected { Selected } else { Normal }
+  let available = width - ROW_PADDING * 2.0
+  let labels : Array[@moui.View[Msg]] = []
+  if target.is_empty() {
+    labels.push(
+      row_label(
+        name,
+        font_role=@style.TextRole::Control,
+        tone~,
+        align=@core.TextAlign::TextStart,
+        column=available,
+        bands=name_bands,
+      ),
+    )
+  } else {
+    let target_column = wider(
+      ROW_TARGET_MIN_WIDTH,
+      available * ROW_TARGET_SHARE,
+    )
+    let target_column = if target_column > available {
+      available
+    } else {
+      target_column
+    }
+    let name_column = wider(0.0, available - target_column - ROW_COLUMN_GAP)
+    labels.push(
+      row_label(
+        name,
+        font_role=@style.TextRole::Control,
+        tone~,
+        align=@core.TextAlign::TextStart,
+        column=name_column,
+        bands=name_bands,
+      ),
+    )
+    labels.push(
+      row_label(
+        target,
+        font_role=@style.TextRole::Caption,
+        tone=Muted,
+        align=@core.TextAlign::TextEnd,
+        column=target_column,
+        bands=target_bands,
+      ),
+    )
+  }
+  stack([
+    button("", on_click=Choose(index), variant~, width~, height~),
+    center(
+      padding_edges(
+        row(labels, spacing=ROW_COLUMN_GAP, align=@style.CrossAlign::Center),
+        left=ROW_PADDING,
+        right=ROW_PADDING,
+      ),
+      width~,
+      height~,
+    ),
+  ])
   // The key carries the epoch so a click rebuilds the rows and the focus trap
   // hands focus back to the query field (MoUI 0.10.7 has no focus request).
   .key("row-\{epoch}-\{index}")
@@ -757,6 +825,9 @@ fn candidate_list(
       items.push(
         candidate_row(
           draft_title(draft),
+          target="",
+          name_bands=[],
+          target_bands=[],
           index=0,
           selected=true,
           epoch=model.row_epoch,
@@ -766,9 +837,25 @@ fn candidate_list(
       )
     Candidates(candidates, selected) =>
       for index, entry in candidates {
+        // The mark comes from the same rank the filter ordered by, so it can
+        // only land on a row that is already on screen.
+        let mut name_bands : Array[@moon_launcher.CharRange] = []
+        let mut target_bands : Array[@moon_launcher.CharRange] = []
+        match @moon_launcher.match_highlight(entry, model.query) {
+          Some(hit) =>
+            if hit.in_name {
+              name_bands = hit.ranges
+            } else {
+              target_bands = hit.ranges
+            }
+          None => ()
+        }
         items.push(
           candidate_row(
             entry.name,
+            target=entry.target,
+            name_bands~,
+            target_bands~,
             index~,
             selected=selected == index,
             epoch=model.row_epoch,

@@ -190,6 +190,169 @@ fn match_rank(entry : LauncherEntry, needle : StringView) -> Int32? {
 }
 
 ///|
+/// One highlighted slice of a row's text, as character (Unicode code point)
+/// offsets: `start` is inclusive, `end` exclusive.
+pub(all) struct CharRange {
+  start : Int32
+  end : Int32
+}
+
+///|
+/// Where a query matches a candidate: what the row drawing it should mark.
+pub(all) struct MatchHighlight {
+  /// `true` when the query matched the name; `false` when only the target did,
+  /// so the name carries no mark and the target carries it instead.
+  in_name : Bool
+  /// Character ranges to mark, ascending and non-overlapping.
+  ranges : Array[CharRange]
+}
+
+///|
+/// Where `query` matches `entry`, for the row that draws it, or `None` when it
+/// matches nothing.
+///
+/// The rank read here is the one `filter_entries` sorts by, so a mark never
+/// appears on a row the filter drops and finding the fragment never changes an
+/// order: this is a pure reading of a decision the filter already made. A rank
+/// whose fragment cannot be located (which no real name reaches) yields `None`
+/// rather than a mark in the wrong place.
+///
+/// Text the filter compares lowercased is located lowercased too, so a range
+/// indexes the row's own text as long as lowercasing keeps the character
+/// count - true for the ASCII and CJK names a launcher catalog holds.
+pub fn match_highlight(
+  entry : LauncherEntry,
+  query : String,
+) -> MatchHighlight? {
+  let needle = query.trim().to_lower()
+  if needle.is_empty() {
+    return None
+  }
+  guard match_rank(entry, needle) is Some(rank) else { return None }
+  let needle_chars = needle.to_array()
+  let (in_name, ranges) = if rank == RANK_TARGET_CONTAINS {
+    (false, locate_ranges(entry.target.to_lower().to_array(), needle_chars))
+  } else {
+    let name = entry.name.to_lower().to_array()
+    let ranges = if rank == RANK_WORD_PREFIX {
+      word_prefix_ranges(name, needle_chars)
+    } else if rank == RANK_NAME_CONTAINS {
+      locate_ranges(name, needle_chars)
+    } else {
+      // An exact or a name-prefix match always starts at the first character.
+      [CharRange::{ start: 0, end: needle_chars.length(), }]
+    }
+    (true, ranges)
+  }
+  if ranges.is_empty() {
+    None
+  } else {
+    Some({ in_name, ranges, })
+  }
+}
+
+///|
+/// The ranges `needle` covers where it occurs in `text` as one contiguous run.
+fn locate_ranges(text : Array[Char], needle : Array[Char]) -> Array[CharRange] {
+  match find_chars(text, needle) {
+    Some(start) => [CharRange::{ start, end: start + needle.length(), }]
+    None => []
+  }
+}
+
+///|
+/// The first character index where `needle` occurs in `text`, or `None`.
+fn find_chars(text : Array[Char], needle : Array[Char]) -> Int32? {
+  let width = needle.length()
+  if width == 0 || width > text.length() {
+    return None
+  }
+  let mut start = 0
+  while start + width <= text.length() {
+    if matches_chars_at(text, needle, start) {
+      return Some(start)
+    }
+    start = start + 1
+  }
+  None
+}
+
+///|
+/// The ranges a word-start match covers, or the initials it matched.
+///
+/// A word start that begins the needle is one contiguous run from that word's
+/// first character. Initials match one character per word, so each matched
+/// initial is a range of its own; `FM` marks the `F` of `File` and the `M` of
+/// `Manager` instead of the text between them.
+fn word_prefix_ranges(
+  name : Array[Char],
+  needle : Array[Char],
+) -> Array[CharRange] {
+  let count = name.length()
+  let width = needle.length()
+  if width == 0 || width > count {
+    return []
+  }
+  let mut index = 0
+  while index < count {
+    if is_word_start(name, index) && matches_chars_at(name, needle, index) {
+      return [CharRange::{ start: index, end: index + width, }]
+    }
+    index = index + 1
+  }
+  // Nothing starts with the needle, so it can only be the initials of
+  // consecutive words - the same walk `word_prefix_matches` takes.
+  let ranges : Array[CharRange] = []
+  let mut matched = 0
+  let mut alive = true
+  index = 0
+  while index < count {
+    if is_word_start(name, index) && alive {
+      if matched < width && name[index] == needle[matched] {
+        ranges.push(CharRange::{ start: index, end: index + 1, })
+        matched = matched + 1
+      } else {
+        alive = false
+      }
+    }
+    index = index + 1
+  }
+  if matched == width {
+    ranges
+  } else {
+    []
+  }
+}
+
+///|
+fn matches_chars_at(
+  text : Array[Char],
+  needle : Array[Char],
+  start : Int32,
+) -> Bool {
+  let mut offset = 0
+  while offset < needle.length() {
+    if text[start + offset] != needle[offset] {
+      return false
+    }
+    offset = offset + 1
+  }
+  true
+}
+
+///|
+fn is_word_start(text : Array[Char], index : Int32) -> Bool {
+  index == 0 || is_word_separator_char(text[index - 1])
+}
+
+///|
+/// The same separator set `is_word_separator_code` holds, read from a character
+/// so the range finder and the matcher can never drift apart.
+fn is_word_separator_char(char : Char) -> Bool {
+  is_word_separator_code(char.to_int().to_uint16())
+}
+
+///|
 /// Whether `name` offers `needle` as the start of a word, or as the initials of
 /// consecutive words: `Manager`, `man` and `FM` all find `File Manager`.
 ///

@@ -127,3 +127,90 @@ test "render_menu marks only the selected row" {
     "  Calculator  calc.exe\n> Terminal  wt.exe\n",
   )
 }
+
+///|
+test "match_highlight marks the whole name for an exact and a prefix hit" {
+  let terminal = @moon_launcher.LauncherEntry::new(
+    name="Terminal",
+    target="wt.exe",
+  )
+  let exact = @moon_launcher.match_highlight(terminal, "terminal")
+  assert_true(
+    exact is Some({ in_name: true, ranges: [{ start: 0, end: 8, }], }),
+  )
+  let prefix = @moon_launcher.match_highlight(terminal, "term")
+  assert_true(
+    prefix is Some({ in_name: true, ranges: [{ start: 0, end: 4, }], }),
+  )
+}
+
+///|
+test "match_highlight marks the word start a word-prefix hit lands on" {
+  let manager = @moon_launcher.LauncherEntry::new(
+    name="File Manager",
+    target="explorer.exe",
+  )
+  let word = @moon_launcher.match_highlight(manager, "manage")
+  assert_true(
+    word is Some({ in_name: true, ranges: [{ start: 5, end: 11, }], }),
+  )
+}
+
+///|
+test "match_highlight marks each initial a word-initials hit covers" {
+  let manager = @moon_launcher.LauncherEntry::new(
+    name="File Manager",
+    target="explorer.exe",
+  )
+  let initials = @moon_launcher.match_highlight(manager, "fm")
+  assert_true(
+    initials
+    is Some(
+      { in_name: true, ranges: [{ start: 0, end: 1, }, { start: 5, end: 6, }], },
+    ),
+  )
+}
+
+///|
+test "match_highlight marks the substring a name-contains hit lands on" {
+  let calculator = @moon_launcher.LauncherEntry::new(
+    name="Calculator",
+    target="calc.exe",
+  )
+  let inner = @moon_launcher.match_highlight(calculator, "ulat")
+  assert_true(
+    inner is Some({ in_name: true, ranges: [{ start: 4, end: 8, }], }),
+  )
+}
+
+///|
+test "match_highlight marks the target instead of faking a name hit" {
+  let notepad = @moon_launcher.LauncherEntry::new(
+    name="记事本",
+    target="notepad.exe",
+  )
+  let hit = @moon_launcher.match_highlight(notepad, "notepad")
+  assert_true(hit is Some({ in_name: false, ranges: [{ start: 0, end: 7, }], }))
+}
+
+///|
+test "match_highlight marks nothing for a blank query or a miss" {
+  let terminal = @moon_launcher.LauncherEntry::new(
+    name="Terminal",
+    target="wt.exe",
+  )
+  assert_true(@moon_launcher.match_highlight(terminal, "  ") is None)
+  assert_true(@moon_launcher.match_highlight(terminal, "zzz") is None)
+}
+
+///|
+test "match_highlight marks exactly the rows filter_entries keeps" {
+  for query in ["t", "manager", "fm", "nager", "notepad", "zzz"] {
+    let candidates = @moon_launcher.filter_entries(fixture_entries(), query)
+    for entry in fixture_entries() {
+      let kept = candidates.any(candidate => candidate.target == entry.target)
+      let marked = @moon_launcher.match_highlight(entry, query) is Some(_)
+      assert_eq(marked, kept)
+    }
+  }
+}
