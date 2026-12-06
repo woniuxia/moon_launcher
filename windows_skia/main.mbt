@@ -47,6 +47,14 @@ fn main {
   let open_target = fn(target : String) -> Result[Unit, String] {
     @programs.open_target(target)
   }
+  // The path draft asks the host two questions - where `~` points and whether a
+  // local path exists - and both answers come from the catalog stub's Win32
+  // side. Injecting them is what registers the path command at all.
+  let path_access = @app.PathAccess::new(home=@programs.home_directory(), exists=fn(
+    path,
+  ) {
+    @programs.path_exists(path)
+  })
   let dismiss = fn() { ignore(@hotkey.hide_window()) }
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program(
@@ -57,6 +65,7 @@ fn main {
       open_target~,
       dismiss~,
       status=notice,
+      path_access=Some(path_access),
     ),
     width=window.width,
     height=window.height,

@@ -6,9 +6,15 @@
 // UTF-8 `name<TAB>target` lines. The MoonBit side parses, de-duplicates and
 // ranks that text, so nothing here needs to know about launcher concepts.
 //
+// The two questions a path draft asks before opening a local path are here for
+// the same reason: whether a path exists (`GetFileAttributesW`) and where `~`
+// points (`USERPROFILE`). Both are one call, and both answers are plain data the
+// MoonBit side judges.
+//
 // `ShellExecuteW` is the opener. Its HINSTANCE-style return value is a Win32
 // error code whenever it is 32 or below, which the caller turns into a reason
-// the status line can show.
+// the status line can show. It opens a file, a directory and a URL alike, so the
+// launcher does not tell them apart before handing one over.
 //
 // Keep the hard failures in sync with the Catalog arms in win_platform/error.mbt.
 
@@ -307,6 +313,57 @@ int32_t moon_launcher_programs_open(moonbit_bytes_t target) {
   return code > 32 ? 0 : (int32_t)code;
 }
 
+// Wide text out, as UTF-8 bytes: the reverse of
+// `moon_launcher_programs_wide_from_bytes`, without the terminator.
+static moonbit_bytes_t moon_launcher_bytes_from_wide(const wchar_t *text) {
+  int wide_length = (int)wcslen(text);
+  if (wide_length <= 0) {
+    return moonbit_make_bytes(0, 0);
+  }
+  int length = WideCharToMultiByte(CP_UTF8, 0, text, wide_length, NULL, 0, NULL,
+                                   NULL);
+  if (length <= 0) {
+    return moonbit_make_bytes(0, 0);
+  }
+  moonbit_bytes_t bytes = moonbit_make_bytes(length, 0);
+  if (bytes != NULL) {
+    WideCharToMultiByte(CP_UTF8, 0, text, wide_length, (char *)bytes, length,
+                        NULL, NULL);
+  }
+  return bytes;
+}
+
+// `USERPROFILE`, without a trailing separator. An unset variable answers with an
+// empty string, which the MoonBit side reads as "no home directory": `~` then
+// stays unexpanded instead of guessing a directory.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_programs_home_directory(void) {
+  wchar_t buffer[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  DWORD length =
+      GetEnvironmentVariableW(L"USERPROFILE", buffer, MOON_LAUNCHER_PROGRAMS_PATH_MAX);
+  if (length == 0 || length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    return moonbit_make_bytes(0, 0);
+  }
+  return moon_launcher_bytes_from_wide(buffer);
+}
+
+// Whether a path names something. Any failure - a missing name, a missing parent,
+// no permission - answers 0: the draft then says the target cannot be opened and
+// attempts no open, which is what a user sees anyway when the shell refuses.
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_programs_path_exists(moonbit_bytes_t path) {
+  wchar_t *wide = moon_launcher_programs_wide_from_bytes(path);
+  if (wide == NULL) {
+    return 0;
+  }
+  DWORD attributes = GetFileAttributesW(wide);
+  free(wide);
+  if (attributes == INVALID_FILE_ATTRIBUTES) {
+    return 0;
+  }
+  return 1;
+}
+
 #else
 
 #include <moonbit.h>
@@ -331,6 +388,17 @@ MOONBIT_FFI_EXPORT
 int32_t moon_launcher_programs_open(moonbit_bytes_t target) {
   (void)target;
   return MOON_LAUNCHER_PROGRAMS_UNSUPPORTED;
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_programs_home_directory(void) {
+  return moonbit_make_bytes(0, 0);
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_programs_path_exists(moonbit_bytes_t path) {
+  (void)path;
+  return 0;
 }
 
 #endif

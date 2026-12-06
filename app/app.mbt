@@ -28,6 +28,10 @@ pub(all) enum Screen {
   CalculationDraft(@calc.CalculationDraft)
   /// Base64 conversion mode: a caption and the converted text, no candidate row.
   Base64Draft(@b64.Base64Draft)
+  /// Path or URL mode: exactly one row, the path draft, always selected. The
+  /// second field is the reason Enter cannot open the target, or `None` when it
+  /// can - a local path that does not exist, as the injected probe reported it.
+  PathDraft(@moon_launcher.PathDraft, String?)
   /// Candidate rows, best first, with the highlight already inside the range.
   Candidates(Array[@moon_launcher.LauncherEntry], Int32)
 }
@@ -37,7 +41,7 @@ pub(all) enum Screen {
 fn Screen::row_count(self : Screen) -> Int32 {
   match self {
     EmptyCatalog | NoMatches => 0
-    CalculationDraft(_) | Base64Draft(_) => 1
+    CalculationDraft(_) | Base64Draft(_) | PathDraft(_, _) => 1
     Candidates(rows, _) => rows.length()
   }
 }
@@ -126,12 +130,50 @@ fn seed_base64_draft(
 }
 
 ///|
+/// The platform questions a **path draft** asks before it hands a target to the
+/// shell. A host entry injects this value; `app` imports no platform package, so
+/// a host without a filesystem injects nothing and the path command is then not
+/// registered at all.
+///
+/// This is the shape a capability gate takes here: one record of questions the
+/// host can answer, injected optionally, and a query command that only exists
+/// while the record does. A later command that needs another platform question
+/// grows this record instead of adding a second gate.
+pub(all) struct PathAccess {
+  /// The home directory `~` expands to, without a trailing separator. Empty when
+  /// the platform has none, which leaves `~` unexpanded.
+  home : String
+  /// Whether an absolute local path names something on this machine. A URL is
+  /// never passed to it: the launcher makes no network request.
+  exists : (String) -> Bool
+}
+
+///|
+pub fn PathAccess::new(
+  home~ : String,
+  exists~ : (String) -> Bool,
+) -> PathAccess {
+  { home, exists, }
+}
+
+///|
 /// The query commands, in the order they get to ask. Appending one entry here is
 /// the whole change a new prefix needs: the screen comes from its `accept`, Enter
 /// and a row click from the same command, and the filtered catalog stays the
 /// fallback.
-fn query_commands() -> Array[QueryCommand] {
-  [calculation_command(), base64_command()]
+///
+/// A command whose mode needs a platform question is only appended when the host
+/// answered with the capability to ask it. Without `path_access` the path draft
+/// does not exist, so nothing recognises a path shape and the query keeps
+/// filtering the catalog: the shipping behaviour of a host that cannot open
+/// local paths.
+fn query_commands(path_access : PathAccess?) -> Array[QueryCommand] {
+  let commands = [calculation_command(), base64_command()]
+  match path_access {
+    Some(access) => commands.push(path_command(access))
+    None => ()
+  }
+  commands
 }
 
 ///|
@@ -194,6 +236,66 @@ fn base64_command() -> QueryCommand {
         _ => None
       }
     },
+  }
+}
+
+///|
+/// The path command: a query shaped like a local path or a URL takes over, and
+/// Enter hands the target to the system shell. A local path the host already
+/// reported as missing keeps the window up with the reason on the draft row, so
+/// no open is attempted at all.
+///
+/// Registered last, so the explicit prefixes (`=`, `b64 `) win over a shape: a
+/// URL is never also an expression.
+fn path_command(access : PathAccess) -> QueryCommand {
+  {
+    accept: fn(query, _pasted) {
+      match @moon_launcher.path_draft(query, home=access.home) {
+        Some(draft) => Some(PathDraft(draft, blocked_reason(draft, access)))
+        None => None
+      }
+    },
+    confirm: fn(model) {
+      match model.screen {
+        PathDraft(draft, blocked) =>
+          Some(confirm_path_draft(model, draft, blocked))
+        _ => None
+      }
+    },
+    choose: fn(model, index) {
+      match model.screen {
+        PathDraft(draft, blocked) =>
+          if index == 0 {
+            Some({
+              ..confirm_path_draft(model, draft, blocked),
+              row_epoch: model.row_epoch + 1,
+            })
+          } else {
+            Some(model)
+          }
+        _ => None
+      }
+    },
+  }
+}
+
+///|
+/// Why a path draft cannot be opened, or `None` when Enter may hand its target to
+/// the shell. Only a local path is checked: a URL is never resolved, fetched or
+/// validated, because the launcher sends no network request.
+fn blocked_reason(
+  draft : @moon_launcher.PathDraft,
+  access : PathAccess,
+) -> String? {
+  if !draft.local_path {
+    return None
+  }
+  if (access.exists)(draft.target) {
+    None
+  } else {
+    // The same words `win_platform` uses for `SE_ERR_PATH_NOT_FOUND`, so a
+    // missing path reads the same whether the launcher or the shell noticed.
+    Some("找不到目标路径")
   }
 }
 
@@ -263,8 +365,12 @@ pub fn Model::new(
   },
   dismiss~ : () -> Unit = fn() { () },
   status~ : String = "",
+  /// The filesystem questions a **path draft** needs, or `None` when the host
+  /// cannot answer them. `None` means the path command is not registered: no
+  /// query is recognised as a path and the catalog filter keeps the query.
+  path_access~ : PathAccess? = None,
 ) -> Model {
-  let commands = query_commands()
+  let commands = query_commands(path_access)
   {
     entries,
     query: "",
@@ -390,14 +496,38 @@ fn choose_screen(model : Model, index : Int32) -> Model? {
 ///|
 /// Hand the row's target to the shell. A successful open also asks the host to
 /// hide the launcher; a failed one keeps the window up so the reason is
-/// readable.
-fn open_entry(model : Model, entry : @moon_launcher.LauncherEntry) -> Model {
-  match (model.open_target)(entry.target) {
+/// readable. `opened` is the name the status line reports, which is the row's
+/// name for a candidate and the target itself for a path draft.
+fn open_in_shell(model : Model, target : String, opened : String) -> Model {
+  match (model.open_target)(target) {
     Ok(_) => {
       (model.dismiss)()
-      { ..model, status: "已打开 \{entry.name}", }
+      { ..model, status: "已打开 \{opened}", }
     }
     Err(reason) => { ..model, status: "打开失败：\{reason}", }
+  }
+}
+
+///|
+fn open_entry(model : Model, entry : @moon_launcher.LauncherEntry) -> Model {
+  open_in_shell(model, entry.target, entry.name)
+}
+
+///|
+/// Enter on the path draft hands its target to the shell: a file goes to its
+/// default program, a directory to Explorer, a URL to the browser - the shell
+/// decides from the target itself, exactly as it does for a catalog row. A
+/// draft that already knows it cannot be opened stays on screen: its row carries
+/// the reason and no open is attempted, so the window is never hidden for a
+/// target that could not have opened.
+fn confirm_path_draft(
+  model : Model,
+  draft : @moon_launcher.PathDraft,
+  blocked : String?,
+) -> Model {
+  match blocked {
+    Some(_) => model
+    None => open_in_shell(model, draft.target, draft.target)
   }
 }
 
@@ -835,6 +965,26 @@ fn candidate_list(
           height=ROW_HEIGHT,
         ),
       )
+    PathDraft(draft, blocked) =>
+      // The left column names what Enter would open; a target that cannot be
+      // opened puts the reason where a candidate puts its secondary label, so
+      // the draft row still says what it was about to do.
+      items.push(
+        candidate_row(
+          draft.target,
+          target=match blocked {
+            Some(reason) => reason
+            None => ""
+          },
+          name_bands=[],
+          target_bands=[],
+          index=0,
+          selected=true,
+          epoch=model.row_epoch,
+          width~,
+          height=ROW_HEIGHT,
+        ),
+      )
     Candidates(candidates, selected) =>
       for index, entry in candidates {
         // The mark comes from the same rank the filter ordered by, so it can
@@ -934,6 +1084,7 @@ pub fn program(
   },
   dismiss~ : () -> Unit = fn() { () },
   status~ : String = "",
+  path_access~ : PathAccess? = None,
 ) -> @moui.Program[Model, Msg] {
   @moui.Program::new(
     init=fn() {
@@ -946,6 +1097,7 @@ pub fn program(
           open_target~,
           dismiss~,
           status~,
+          path_access~,
         ),
         @moui.Effect::none(),
       )

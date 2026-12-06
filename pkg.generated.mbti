@@ -10,6 +10,8 @@ pub fn move_selection(Int32, Int32, Int32) -> Int32
 
 pub fn parse_catalog(String) -> Array[LauncherEntry]
 
+pub fn path_draft(String, home? : String) -> PathDraft?
+
 pub fn render_menu(Array[LauncherEntry], Int32) -> String
 
 // Errors
@@ -29,6 +31,12 @@ pub fn LauncherEntry::new(name~ : String, target~ : String) -> Self
 pub(all) struct MatchHighlight {
   in_name : Bool
   ranges : Array[CharRange]
+}
+
+pub(all) struct PathDraft {
+  text : String
+  target : String
+  local_path : Bool
 }
 
 // Type aliases

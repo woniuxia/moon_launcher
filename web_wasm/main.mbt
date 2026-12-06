@@ -28,6 +28,9 @@ pub fn start() -> Unit {
         }
       })
   }
+  // No path capability on purpose: the browser has no filesystem to ask about a
+  // local path, so the path command is not registered here and every query keeps
+  // filtering the catalog, exactly as before.
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program(
       window~,
