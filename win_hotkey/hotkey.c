@@ -280,6 +280,19 @@ int32_t moon_launcher_hotkey_last_win32_error(void) {
   return g_last_win32_error;
 }
 
+// Hides the launcher after a candidate was opened. Uses the same title lookup as
+// the hotkey toggle, so a window that has not been created yet reports 0 and the
+// caller keeps it on screen.
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_hotkey_hide_window(void) {
+  HWND window = moon_launcher_locate_window();
+  if (window == NULL) {
+    return 0;
+  }
+  ShowWindow(window, SW_HIDE);
+  return 1;
+}
+
 #else
 
 #include <moonbit.h>
@@ -293,6 +306,11 @@ int32_t moon_launcher_hotkey_install(moonbit_bytes_t title) {
 
 MOONBIT_FFI_EXPORT
 int32_t moon_launcher_hotkey_last_win32_error(void) {
+  return 0;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_hotkey_hide_window(void) {
   return 0;
 }
 

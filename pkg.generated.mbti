@@ -16,6 +16,8 @@ pub fn format_calculation(Double) -> String
 
 pub fn move_selection(Int32, Int32, Int32) -> Int32
 
+pub fn parse_catalog(String) -> Array[LauncherEntry]
+
 pub fn render_menu(Array[LauncherEntry], Int32) -> String
 
 // Errors
@@ -42,9 +44,9 @@ pub(all) enum CalculationOutcome {
 
 pub(all) struct LauncherEntry {
   name : String
-  command : String
+  target : String
 }
-pub fn LauncherEntry::new(name~ : String, command~ : String) -> Self
+pub fn LauncherEntry::new(name~ : String, target~ : String) -> Self
 
 // Type aliases
 

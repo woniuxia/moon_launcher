@@ -6,11 +6,22 @@ const LAUNCHER_TITLE : String = "Moon Launcher"
 ///|
 /// Native Windows entry: same app program, Skia raster renderer, Win32 window,
 /// plus the global Alt+Space hotkey that summons it.
+///
+/// The catalog is read once here, before the first frame: walking the Start
+/// Menu and the `App Paths` keys takes tens of milliseconds, and a launcher that
+/// shows its window with an empty list first is worse than one that is ready.
 fn main {
   match @hotkey.install_hotkey(title=LAUNCHER_TITLE) {
     Ok(_) => ()
     Err(reason) => println("Alt+Space 热键不可用：\{reason}")
   }
+  let scan = @programs.scan_catalog()
+  let entries = @moon_launcher.parse_catalog(scan.text)
+  let notice = match scan.error {
+    Some(reason) => "读取本机程序失败：\{reason}"
+    None => ""
+  }
+  println("已读取 \{entries.length()} 个程序与系统项")
   let clipboard = @platform_host.app_environment().services().clipboard()
   let write_clipboard = fn(text : String) -> Bool {
     let mut copied = false
@@ -24,8 +35,18 @@ fn main {
       })
     copied
   }
+  let open_target = fn(target : String) -> Result[Unit, String] {
+    @programs.open_target(target)
+  }
+  let dismiss = fn() { ignore(@hotkey.hide_window()) }
   let runtime = @runtime.new_program_with_dimensions(
-    program=@app.program(clipboard_write=write_clipboard),
+    program=@app.program(
+      entries~,
+      clipboard_write=write_clipboard,
+      open_target~,
+      dismiss~,
+      status=notice,
+    ),
     width=720.0,
     height=480.0,
   )

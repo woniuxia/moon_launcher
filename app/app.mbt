@@ -33,6 +33,12 @@ pub struct Model {
   /// Injected by the host entry: writes the calculation result to the system
   /// clipboard and reports whether the platform accepted it.
   clipboard_write : (String) -> Bool
+  /// Injected by the host entry: hands a candidate's target to the system
+  /// shell. `Err` carries the reason to show in the status line.
+  open_target : (String) -> Result[Unit, String]
+  /// Injected by the host entry: hides the launcher window after a successful
+  /// open. MoUI 0.10.7 has no window visibility API.
+  dismiss : () -> Unit
 }
 
 ///|
@@ -47,26 +53,23 @@ pub(all) enum Msg {
 
 ///|
 pub fn Model::new(
+  entries~ : Array[@moon_launcher.LauncherEntry] = [],
   clipboard_write~ : (String) -> Bool = fn(_text) { false },
+  open_target~ : (String) -> Result[Unit, String] = fn(_target) {
+    Err("当前平台不支持打开本机程序")
+  },
+  dismiss~ : () -> Unit = fn() { () },
+  status~ : String = "",
 ) -> Model {
   {
-    entries: [
-      @moon_launcher.LauncherEntry::new(name="Calculator", command="calc.exe"),
-      @moon_launcher.LauncherEntry::new(
-        name="File Manager",
-        command="explorer.exe",
-      ),
-      @moon_launcher.LauncherEntry::new(name="Terminal", command="wt.exe"),
-      @moon_launcher.LauncherEntry::new(
-        name="Text Editor",
-        command="notepad.exe",
-      ),
-    ],
+    entries,
     query: "",
     selected: 0,
-    status: "",
+    status,
     row_epoch: 0,
     clipboard_write,
+    open_target,
+    dismiss,
   }
 }
 
@@ -116,7 +119,7 @@ pub fn update(model : Model, msg : Msg) -> Model {
         Some(draft) => confirm_draft(model, draft)
         None =>
           match model.selected_entry() {
-            Some(entry) => { ..model, status: selected_label(entry), }
+            Some(entry) => open_entry(model, entry)
             None => model
           }
       }
@@ -143,6 +146,20 @@ pub fn update(model : Model, msg : Msg) -> Model {
           }
         }
       }
+  }
+}
+
+///|
+/// Hand the row's target to the shell. A successful open also asks the host to
+/// hide the launcher; a failed one keeps the window up so the reason is
+/// readable.
+fn open_entry(model : Model, entry : @moon_launcher.LauncherEntry) -> Model {
+  match (model.open_target)(entry.target) {
+    Ok(_) => {
+      (model.dismiss)()
+      { ..model, status: "已打开 \{entry.name}", }
+    }
+    Err(reason) => { ..model, status: "打开失败：\{reason}", }
   }
 }
 
@@ -217,7 +234,7 @@ fn reset_selection(model : Model) -> Model {
 
 ///|
 fn selected_label(entry : @moon_launcher.LauncherEntry) -> String {
-  "已选择 \{entry.name} · \{entry.command}"
+  "已选择 \{entry.name} · \{entry.target}"
 }
 
 ///|
@@ -298,15 +315,20 @@ pub fn view(model : Model) -> @moui.View[Msg] {
           selectable_list_item(
             id=row_id(model.row_epoch, index),
             title=entry.name,
-            detail=entry.command,
+            detail=entry.target,
             message=Choose(index),
           ),
         )
       }
   }
   let results : @moui.View[Msg] = if rows == 0 {
+    let empty = if model.entries.is_empty() {
+      "没有读到本机的程序或系统项"
+    } else {
+      "没有匹配的候选项"
+    }
     center(
-      text("没有匹配的候选项", role=@style.TextRole::Caption),
+      text(empty, role=@style.TextRole::Caption),
       width=content_width,
       height=list_height,
     )
@@ -325,7 +347,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
   }
   let hint = match draft {
     Some(_) => "Enter 复制结果 · Esc 清空"
-    None => "↑↓ 选择 · Enter 选中 · Esc 清空"
+    None => "↑↓ 选择 · Enter 打开 · Esc 清空"
   }
   let footer : @moui.View[Msg] = if model.status == "" {
     text(hint, role=@style.TextRole::Caption, width=content_width, height=20.0)
@@ -359,7 +381,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
         on_submit=Some(Confirm),
         on_cancel=Clear,
         key=QUERY_FIELD_KEY,
-        placeholder="搜索应用或命令，或输入 = 计算",
+        placeholder="搜索本机程序或系统项，或输入 = 计算",
         variant=@style.TextFieldVariant::Outline,
         width=content_width,
         height=44.0,
@@ -375,10 +397,17 @@ pub fn view(model : Model) -> @moui.View[Msg] {
 
 ///|
 pub fn program(
+  entries~ : Array[@moon_launcher.LauncherEntry] = [],
   clipboard_write~ : (String) -> Bool = fn(_text) { false },
+  open_target~ : (String) -> Result[Unit, String] = fn(_target) {
+    Err("当前平台不支持打开本机程序")
+  },
+  dismiss~ : () -> Unit = fn() { () },
+  status~ : String = "",
 ) -> @moui.Program[Model, Msg] {
-  @moui.Program::simple(init=Model::new(clipboard_write~), update~, view~).with_commands(commands=_model => {
-      key_commands()
-    },
-  )
+  @moui.Program::simple(
+    init=Model::new(entries~, clipboard_write~, open_target~, dismiss~, status~),
+    update~,
+    view~,
+  ).with_commands(commands=_model => key_commands())
 }

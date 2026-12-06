@@ -1,13 +1,32 @@
 ///|
+/// A catalog shaped like a real one: an executable entry and a shortcut entry.
+fn demo_entries() -> Array[@moon_launcher.LauncherEntry] {
+  [
+    @moon_launcher.LauncherEntry::new(name="Calculator", target="calc.exe"),
+    @moon_launcher.LauncherEntry::new(
+      name="File Manager",
+      target="explorer.exe",
+    ),
+    @moon_launcher.LauncherEntry::new(name="Terminal", target="wt.exe"),
+    @moon_launcher.LauncherEntry::new(name="Text Editor", target="notepad.exe"),
+  ]
+}
+
+///|
+fn demo_model() -> @app.Model {
+  @app.Model::new(entries=demo_entries())
+}
+
+///|
 test "next and previous wrap the selection" {
-  let model = @app.Model::new()
+  let model = demo_model()
   assert_eq(@app.update(model, @app.Next).selected, 1)
   assert_eq(@app.update(model, @app.Previous).selected, 3)
 }
 
 ///|
 test "update keeps the entry list" {
-  let model = @app.Model::new()
+  let model = demo_model()
   assert_eq(
     @app.update(model, @app.Next).entries.length(),
     model.entries.length(),
@@ -16,12 +35,12 @@ test "update keeps the entry list" {
 
 ///|
 test "query filters candidates and resets the highlight" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("note"))
+  let model = @app.update(demo_model(), @app.QueryChanged("note"))
   assert_eq(model.matches().length(), 1)
   assert_eq(model.selected, 0)
   assert_eq(model.matches()[0].name, "Text Editor")
   let stepped = @app.update(
-    @app.update(@app.Model::new(), @app.QueryChanged("t")),
+    @app.update(demo_model(), @app.QueryChanged("t")),
     @app.Next,
   )
   assert_eq(stepped.selected, 1)
@@ -32,7 +51,7 @@ test "query filters candidates and resets the highlight" {
 
 ///|
 test "a query without matches leaves nothing selected" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("zzz"))
+  let model = @app.update(demo_model(), @app.QueryChanged("zzz"))
   assert_eq(model.matches().length(), 0)
   assert_eq(model.selected, -1)
   assert_eq(@app.update(model, @app.Confirm).status, "")
@@ -40,35 +59,67 @@ test "a query without matches leaves nothing selected" {
 
 ///|
 test "arrow keys step through the filtered candidates" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("t"))
+  let model = @app.update(demo_model(), @app.QueryChanged("t"))
   assert_eq(model.matches().length(), 3)
   assert_eq(@app.update(model, @app.Next).selected, 1)
   assert_eq(@app.update(model, @app.Previous).selected, 2)
-  let opened = @app.update(model, @app.Confirm)
-  assert_eq(@app.update(opened, @app.Next).status, "")
 }
 
 ///|
-test "enter opens the highlighted candidate" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("term"))
-  assert_eq(
-    @app.update(model, @app.Confirm).status,
-    "已选择 Terminal · wt.exe",
+test "enter opens the highlighted candidate and hides the window" {
+  let opened : Ref[String] = Ref("")
+  let dismissed : Ref[Bool] = Ref(false)
+  let model = @app.Model::new(
+    entries=demo_entries(),
+    open_target=fn(target) {
+      opened.val = target
+      Ok(())
+    },
+    dismiss=fn() { dismissed.val = true },
   )
+  let confirmed = @app.update(
+    @app.update(model, @app.QueryChanged("term")),
+    @app.Confirm,
+  )
+  assert_eq(opened.val, "wt.exe")
+  assert_true(dismissed.val)
+  assert_eq(confirmed.status, "已打开 Terminal")
 }
 
 ///|
-test "choosing a row selects and opens it" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("t"))
-  let chosen = @app.update(model, @app.Choose(2))
+test "a failed open keeps the window and shows the reason" {
+  let dismissed : Ref[Bool] = Ref(false)
+  let model = @app.Model::new(
+    entries=demo_entries(),
+    open_target=fn(_target) { Err("没有权限打开") },
+    dismiss=fn() { dismissed.val = true },
+  )
+  let confirmed = @app.update(
+    @app.update(model, @app.QueryChanged("term")),
+    @app.Confirm,
+  )
+  assert_false(dismissed.val)
+  assert_eq(confirmed.status, "打开失败：没有权限打开")
+}
+
+///|
+test "choosing a row selects it without opening it" {
+  let opened : Ref[String] = Ref("")
+  let model = @app.Model::new(entries=demo_entries(), open_target=fn(target) {
+    opened.val = target
+    Ok(())
+  })
+  let query = @app.update(model, @app.QueryChanged("t"))
+  let chosen = @app.update(query, @app.Choose(2))
   assert_eq(chosen.selected, 2)
-  assert_eq(chosen.status, "已选择 Text Editor · notepad.exe")
-  assert_eq(chosen.row_epoch, model.row_epoch + 1)
+  assert_eq(chosen.status, "已选择 Calculator · calc.exe")
+  assert_eq(chosen.row_epoch, query.row_epoch + 1)
+  assert_eq(opened.val, "")
 }
 
 ///|
 test "clear resets the query, highlight and status" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("term"))
+  let model = @app.update(demo_model(), @app.QueryChanged("term"))
   let cleared = @app.update(@app.update(model, @app.Confirm), @app.Clear)
   assert_eq(cleared.query, "")
   assert_eq(cleared.selected, 0)
@@ -76,9 +127,22 @@ test "clear resets the query, highlight and status" {
 }
 
 ///|
-test "keyed query field takes focus and Enter opens the match" {
+test "an empty catalog shows its own message instead of a filter miss" {
   let harness = @test_support.WidgetHarness::from_program(
     program=@app.program(),
+    width=720.0,
+    height=480.0,
+  )
+  let _ = harness.has_text("Moon Launcher")
+  assert_true(harness.has_text("没有读到本机的程序或系统项"))
+}
+
+///|
+test "keyed query field takes focus and Enter opens the match" {
+  let harness = @test_support.WidgetHarness::from_program(
+    program=@app.program(entries=demo_entries(), open_target=fn(_target) {
+      Ok(())
+    }),
     width=720.0,
     height=480.0,
   )
@@ -98,18 +162,18 @@ test "keyed query field takes focus and Enter opens the match" {
   runtime.dispatch_event(
     @core.AppEvent::Keyboard(@core.KeyboardEvent::new(key="Enter")),
   )
-  assert_true(harness.has_text("已选择 Terminal · wt.exe"))
+  assert_true(harness.has_text("已打开 Text Editor"))
   runtime.dispatch_event(
     @core.AppEvent::Keyboard(@core.KeyboardEvent::new(key="Escape")),
   )
   assert_eq(runtime.focused_text_input().text, "")
-  assert_false(harness.has_text("已选择 Terminal · wt.exe"))
+  assert_false(harness.has_text("已打开 Text Editor"))
 }
 
 ///|
-test "clicking a candidate opens it and returns focus to the query" {
+test "clicking a candidate selects it and returns focus to the query" {
   let harness = @test_support.WidgetHarness::from_program(
-    program=@app.program(),
+    program=@app.program(entries=demo_entries()),
     width=720.0,
     height=480.0,
   )

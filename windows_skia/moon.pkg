@@ -1,6 +1,8 @@
 import {
+  "huahua/moon_launcher",
   "huahua/moon_launcher/app",
   "huahua/moon_launcher/win_hotkey" @hotkey,
+  "huahua/moon_launcher/win_programs" @programs,
   "wzzc-dev/moui/apphost",
   "wzzc-dev/moui/backend/windows" @platform_host,
   "wzzc-dev/moui/runtime",

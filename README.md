@@ -35,11 +35,23 @@ moon run cmd/main # 运行 cmd/main 入口
 
 `app/` 是 MoUI 应用（`Program` / `View` / `update`），`cmd/main` 是终端版装配，`web_wasm/` 是浏览器入口。
 
-启动器窗口的基本形态是一个搜索框加实时候选项列表：输入即时过滤 `LauncherEntry`，`↑` / `↓` 移动高亮，`Enter` 选中当前项，`Esc` 清空查询；点击候选项也会选中它并把焦点送回搜索框。
+启动器窗口的基本形态是一个搜索框加实时候选项列表：输入即时过滤 `LauncherEntry`，`↑` / `↓` 移动高亮，`Enter` 打开当前候选项，`Esc` 清空查询；点击候选项只选中它并把焦点送回搜索框，不启动，避免误点开出程序。
 
 查询以 `=` 开头时进入计算模式，应用候选隐藏，列表只剩一条计算草稿行：等号后面的内容按 `+`、`-`、`*`、`/`、`%`、`^`（右结合）和括号实时求值，结果显示在草稿行上，`Enter` 或点击草稿行把结果写入剪贴板；算式不完整、除数为 0 或结果超出范围时，草稿行显示对应原因，不覆盖剪贴板。`Esc` 清空查询并退出计算模式。
 
-搜索框的焦点 key 是 `app.QUERY_FIELD_KEY`。`windows_skia/` 和 `web_wasm/` 在创建 runtime 后调用 `AppRuntime::focus_key`，所以窗口一出现就能直接打字。快捷键、过滤和候选列表都在 `app/` 内完成，入口只负责把初始焦点和平台剪贴板写入器交给 `app.program`。
+搜索框的焦点 key 是 `app.QUERY_FIELD_KEY`。`windows_skia/` 和 `web_wasm/` 在创建 runtime 后调用 `AppRuntime::focus_key`，所以窗口一出现就能直接打字。快捷键、过滤和候选列表都在 `app/` 内完成，入口只负责把初始焦点、目录和平台能力交给 `app.program`。
+
+### 候选项从哪来
+
+`win_programs/` 在窗口出现前读一次本机目录（约 200～300 行，几十毫秒），打包成 `显示名<TAB>目标` 文本，由根包的 `parse_catalog` 解析、去重、排序：
+
+- **开始菜单快捷方式**：递归两个 `Start Menu\Programs` 目录里的 `.lnk`。显示名是去掉 `.lnk` 的文件名，目标是 `.lnk` 路径本身——shell 打开快捷方式就是启动它指向的程序，所以这里完全不用解析 `.lnk` 二进制格式。
+- **`App Paths` 注册表项**：`HKLM` / `HKCU` / `WOW6432Node` 三处的子键，让 `code.exe`、`chrome.exe` 这类可执行名也能直接搜到。
+- **固定系统项**（`win_programs/system_rows`）：设置、控制面板、任务管理器、设备管理器、磁盘管理、服务、注册表编辑器、各类 `.cpl` 等。它们的目标都不需要命令行参数；关机、重启、锁屏必须带参数，刻意不在表里。
+
+`parse_catalog` 按目标去重（同一目标保留显示名最短的那条），再按名称字典序排；`filter_entries` 按匹配质量排序：显示名完全相等 > 名称前缀 > 词首或首字母（`FM`、`Manager` 都能命中 `File Manager`）> 名称子串 > 仅目标命中。没有拼音索引，中文名需要直接输入。
+
+`Enter` 打开候选项时调 `ShellExecuteW(..., L"open", ...)`，成功后隐藏窗口（`win_hotkey/hide_window`），失败则保留窗口并在状态栏显示原因（`SE_ERR_*` / Win32 错误码翻成一句话）。
 
 ```powershell
 moon build web_wasm --target wasm-gc
@@ -85,5 +97,6 @@ cmd/main/             # 终端入口包
 app/                  # MoUI 应用逻辑（Program / View / update）
 web_wasm/             # 浏览器入口（wasm-gc + WebGPU）
 windows_skia/         # Windows 原生入口（Skia）
-win_hotkey/           # Alt+Space 全局热键（Win32 RegisterHotKey）
+win_hotkey/           # Alt+Space 全局热键与窗口隐藏（Win32）
+win_programs/         # 本机程序与系统项枚举、ShellExecuteW 打开（Win32）
 ```

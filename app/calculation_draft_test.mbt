@@ -65,7 +65,10 @@ test "clicking the draft row copies and returns focus" {
 
 ///|
 test "clear leaves calculation mode" {
-  let model = @app.update(@app.Model::new(), @app.QueryChanged("=1+2"))
+  let model = @app.update(
+    @app.Model::new(entries=demo_entries()),
+    @app.QueryChanged("=1+2"),
+  )
   let cleared = @app.update(model, @app.Clear)
   assert_eq(cleared.query, "")
   assert_true(cleared.draft() is None)

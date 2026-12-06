@@ -16,7 +16,10 @@ pub fn start() -> Unit {
     copied
   }
   let runtime = @runtime.new_program_with_dimensions(
-    program=@app.program(clipboard_write=write_clipboard),
+    program=@app.program(
+      clipboard_write=write_clipboard,
+      status="浏览器版本没有本机程序列表",
+    ),
     width=720.0,
     height=480.0,
   )

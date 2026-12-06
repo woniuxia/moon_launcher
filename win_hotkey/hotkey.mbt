@@ -15,6 +15,9 @@ extern "C" fn moon_launcher_hotkey_install(title : Bytes) -> Int32 = "moon_launc
 extern "C" fn moon_launcher_hotkey_last_win32_error() -> Int32 = "moon_launcher_hotkey_last_win32_error"
 
 ///|
+extern "C" fn moon_launcher_hotkey_hide_window() -> Int32 = "moon_launcher_hotkey_hide_window"
+
+///|
 /// 安装 Alt+Space 全局热键，`title` 是启动器窗口标题（用于按键时定位窗口）。
 ///
 /// 注册结果在这里就能确定：失败返回可以直接打印的原因，最常见的是热键已被
@@ -50,4 +53,11 @@ pub fn describe_install_failure(status : Int32, win32_error : Int32) -> String {
   } else {
     "\{reason}（Win32 错误码 \{win32_error}）"
   }
+}
+
+///|
+/// 隐藏启动器窗口（打开候选项后收起）。`false` 表示还没定位到窗口，调用方应把
+/// 窗口继续留在屏幕上。
+pub fn hide_window() -> Bool {
+  moon_launcher_hotkey_hide_window() != 0
 }

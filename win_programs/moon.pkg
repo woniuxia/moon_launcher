@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"
+
+options(
+  "native-stub": [ "programs.c" ],
+  link: { "native": { "cc-link-flags": "advapi32.lib ole32.lib" } },
+  targets: { },
+)

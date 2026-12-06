@@ -6,8 +6,20 @@ live candidate list.
 ## Language
 
 **Launcher entry**:
-A catalog row pairing a display name with the command it would start.
+A catalog row pairing a display name with the **target** the system shell would
+open.
 _Avoid_: App, item, result
+
+**Target**:
+The opaque string a **launcher entry** hands to the system shell when opened: an
+executable name, an absolute path, a `.lnk` shortcut, or a URI such as
+`ms-settings:`.
+_Avoid_: Command, file, exe
+
+**Catalog**:
+Every **launcher entry** read from this machine at startup; a **candidate** is a
+catalog row that survived the query filter.
+_Avoid_: Index, database, app list
 
 **Candidate**:
 A **launcher entry** whose name or command matches the current query.
