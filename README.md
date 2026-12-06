@@ -87,6 +87,17 @@ moui_skia 静态链的是 Skia 自带的 ICU（`SK_USING_THIRD_PARTY_ICU`），`
 
 CI（`.github/workflows/stable_check.yml`）只在纯 MoonBit 的包（根包、`app`、`calc`、`win_platform`）上跑测试，不构建 GUI 入口和 Win32 stub 包：前者要 Windows + Skia + zlib，ubuntu / macos runner 上装不起来；后者要真的调 Win32。
 
+### 打包（免安装 zip）
+
+```powershell
+. .\.mooncakes\wzzc-dev\moui\scripts\windows\msvc_env.ps1
+.\scripts\package-windows.ps1
+```
+
+`package-windows.ps1` 做四件事：release 构建 `windows_skia`、把 Skia 的 `icudtl.dat` 贴到 exe 旁边、按 `dist\moon-launcher-<version>-windows-x64\` 摆好 `MoonLauncher.exe` / `icudtl.dat` / `LICENSE.txt` / `README.txt`、压成同名 zip 并打印 SHA256。版本号取自 `moon.mod`（`-Version` 可覆盖）；`-Configuration debug` 打调试版，`-SkipBuild` 直接打包 `_build` 里已有的产物。
+
+exe 是 x64、Windows GUI 子系统、MSVC 运行时静态链接：`dumpbin /dependents` 只剩系统 DLL（`d3d12.dll`、`USER32.dll` 这批），包里不需要带 VC++ 运行库。未签名，首次运行会有 SmartScreen 提示。
+
 ### 居中显示
 
 MoUI 0.10.7 建主窗口时没有位置参数：窗口按 `CW_USEDEFAULT` 落在左上角附近，而且带 `WS_VISIBLE` 一次性创建出来，创建之后再移动，用户会先看到它出现在左上角再跳到中间。`win_placement/` 于是在建窗口的那一刻动手——装一个一次性的线程级 CBT 钩子，在 `HCBT_CREATEWND` 里改写 `CREATESTRUCT` 的坐标，窗口第一次出现就已经在正中。
