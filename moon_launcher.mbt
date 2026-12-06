@@ -14,7 +14,13 @@ pub fn LauncherEntry::new(name~ : String, target~ : String) -> LauncherEntry {
 ///|
 /// Rank tiers for a candidate, best first: the whole name matches, the name
 /// starts with the query, a word (or the initials of the words) of the name
-/// starts with it, the name contains it, and finally only the target does.
+/// starts with it, the name's pinyin (initials or plain spelling) starts with
+/// it, the name contains it, and finally only the target does.
+///
+/// A pinyin hit ranks below every literal hit on the name's own start - the
+/// whole name, its prefix, a word start or word initials - and above a name that
+/// merely contains the query: spelling a name outranks finding the letters
+/// somewhere inside it, and both outrank a hit on the target alone.
 const RANK_EXACT_NAME : Int32 = 0
 
 ///|
@@ -24,10 +30,13 @@ const RANK_NAME_PREFIX : Int32 = 1
 const RANK_WORD_PREFIX : Int32 = 2
 
 ///|
-const RANK_NAME_CONTAINS : Int32 = 3
+const RANK_PINYIN : Int32 = 3
 
 ///|
-const RANK_TARGET_CONTAINS : Int32 = 4
+const RANK_NAME_CONTAINS : Int32 = 4
+
+///|
+const RANK_TARGET_CONTAINS : Int32 = 5
 
 ///|
 /// Characters that end a word in a display name: `File Manager`,
@@ -180,6 +189,9 @@ fn match_rank(entry : LauncherEntry, needle : StringView) -> Int32? {
   if word_prefix_matches(name, needle) {
     return Some(RANK_WORD_PREFIX)
   }
+  if pinyin_ranges(name.to_array(), needle) is Some(_) {
+    return Some(RANK_PINYIN)
+  }
   if name.contains(needle) {
     return Some(RANK_NAME_CONTAINS)
   }
@@ -236,6 +248,13 @@ pub fn match_highlight(
     let name = entry.name.to_lower().to_array()
     let ranges = if rank == RANK_WORD_PREFIX {
       word_prefix_ranges(name, needle_chars)
+    } else if rank == RANK_PINYIN {
+      // The same spelling the filter matched: the marks land on the hanzi whose
+      // pinyin the query spelling covers.
+      match pinyin_ranges(name, needle) {
+        Some(ranges) => ranges
+        None => []
+      }
     } else if rank == RANK_NAME_CONTAINS {
       locate_ranges(name, needle_chars)
     } else {

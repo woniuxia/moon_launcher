@@ -51,7 +51,16 @@ moon run cmd/main # 运行 cmd/main 入口
 - **`App Paths` 注册表项**：`HKLM` / `HKCU` / `WOW6432Node` 三处的子键，让 `code.exe`、`chrome.exe` 这类可执行名也能直接搜到。
 - **固定系统项**（`win_platform/system_rows`）：设置、控制面板、任务管理器、设备管理器、磁盘管理、服务、注册表编辑器、各类 `.cpl` 等。它们的目标都不需要命令行参数；关机、重启、锁屏必须带参数，刻意不在表里。
 
-`parse_catalog` 按目标去重（同一目标保留显示名最短的那条），再按名称字典序排；`filter_entries` 按匹配质量排序：显示名完全相等 > 名称前缀 > 词首或首字母（`FM`、`Manager` 都能命中 `File Manager`）> 名称子串 > 仅目标命中。没有拼音索引，中文名需要直接输入。
+`parse_catalog` 按目标去重（同一目标保留显示名最短的那条），再按名称字典序排；`filter_entries` 按匹配质量排序：显示名完全相等 > 名称前缀 > 词首或首字母（`FM`、`Manager` 都能命中 `File Manager`）> 拼音 > 名称子串 > 仅目标命中。拼音夹在「词首或首字母」与「名称子串」之间：查询出现在名称开头的字面命中仍然优先，只在名称中间碰到的相同字母则排在拼音之后。
+
+拼音命中只有两档，都按整串前缀匹配：整串首字母（`wjgl`、`wj`）和整串全拼（`wenjianguanli`、`wenj`）。名称里的空格、数字、英文和 GB2312 之外的生僻字按顺序跳过，不参与拼音串，所以 `文件 2 Manager` 的拼音串仍是 `wjgl` / `wenjianguanli`；多音字取默认读音，不做上下文判断。高亮跟着命中走：命中的是汉字本身（`wenj` 只标「文件」两个字），跳过的空格会把色带切成两段。
+
+拼音表是 `pinyin_table.mbt`，由 `scripts/gen-pinyin-table.py` 从 pypinyin 生成（GB2312 全集 6763 字），生成物提交进仓库，并被根 `moon.pkg` 的 `formatter(ignore: [...])` 排除在 `moon fmt` 之外，所以重新生成不会留下格式 diff。`build_pinyin_table` 在模块初始化时把这张表读进 `Map[Char, String]`：一次 6763 条插入（release 下 native 约 2.4 ms、wasm-gc 约 1.0 ms），运行时不读文件。重新生成：
+
+```powershell
+python -m pip install pypinyin==0.55.0   # 离线包，读音数据随包发布
+python scripts/gen-pinyin-table.py
+```
 
 `Enter` 打开候选项时调 `ShellExecuteW(..., L"open", ...)`，成功后隐藏窗口（`win_hotkey/hide_window`），失败则保留窗口并在状态栏显示原因（`SE_ERR_*` / Win32 错误码翻成一句话）。
 
@@ -122,7 +131,7 @@ MoUI 0.10.7 没有全局热键 API，所以 `win_hotkey/` 直接调 Win32：独�
 moon.mod              # 模块元数据与依赖
 moon.pkg              # 根包
 mise.toml             # mise 托管的 MoonBit 工具链
-scripts/              # mise postinstall 脚本
+scripts/              # mise postinstall、拼音表生成（gen-pinyin-table.py）
 cmd/main/             # 终端入口包
 app/                  # MoUI 应用逻辑（Program / View / update）＋窗口几何（window.mbt）
 calc/                 # 计算模式：分词、表达式解析、结果格式化
