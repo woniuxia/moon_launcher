@@ -91,10 +91,11 @@ test "clear leaves calculation mode" {
 
 ///|
 test "the draft row explains waiting and invalid expressions" {
+  let window = @app.LauncherWindow::new()
   let harness = @test_support.WidgetHarness::from_program(
     program=@app.program(),
-    width=720.0,
-    height=480.0,
+    width=window.width,
+    height=window.height,
   )
   let runtime = harness.runtime()
   assert_true(runtime.focus_key(@app.QUERY_FIELD_KEY))
@@ -111,13 +112,14 @@ test "the draft row explains waiting and invalid expressions" {
 ///|
 test "typing a calculation renders the result row and enter copies it" {
   let copied : Ref[String] = Ref("")
+  let window = @app.LauncherWindow::new()
   let harness = @test_support.WidgetHarness::from_program(
     program=@app.program(clipboard_write=fn(text) {
       copied.val = text
       true
     }),
-    width=720.0,
-    height=480.0,
+    width=window.width,
+    height=window.height,
   )
   let runtime = harness.runtime()
   assert_true(runtime.focus_key(@app.QUERY_FIELD_KEY))

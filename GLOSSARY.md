@@ -25,6 +25,12 @@ _Avoid_: Index, database, app list
 A **launcher entry** whose name or command matches the current query.
 _Avoid_: Match, hit, option
 
+**Screen**:
+What the query puts on the launcher right now: no **catalog**, no match, the
+**calculation draft**, or the matching **candidates** with a highlight that is
+always inside them.
+_Avoid_: View, state, list
+
 **Calculation mode**:
 The query state entered by a leading `=`; **candidates** are hidden and the list
 shows only the **calculation draft**.
@@ -43,3 +49,9 @@ _Avoid_: Formula, input, query
 The formatted numeric value of a valid **expression**; copying the result writes
 that text to the system clipboard.
 _Avoid_: Output, answer
+
+**Window**:
+The launcher's window — its title and the rectangle it opens at — and the layout
+that rectangle implies: content width and the height left for the candidate
+list.
+_Avoid_: Size, dimensions, viewport

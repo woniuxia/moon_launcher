@@ -168,22 +168,32 @@ test "narrowing after stepping keeps the highlight on a real row" {
 
 ///|
 test "an empty catalog shows its own message instead of a filter miss" {
+  let window = @app.LauncherWindow::new()
   let harness = @test_support.WidgetHarness::from_program(
     program=@app.program(),
-    width=720.0,
-    height=480.0,
+    width=window.width,
+    height=window.height,
   )
   assert_true(harness.has_text("没有读到本机的程序或系统项"))
 }
 
 ///|
+test "the candidate list fits the window with and without a status line" {
+  let window = @app.LauncherWindow::new()
+  assert_eq(window.content_width(), 680.0)
+  assert_eq(window.list_height(status=false), 384.0)
+  assert_eq(window.list_height(status=true), 356.0)
+}
+
+///|
 test "keyed query field takes focus and Enter opens the match" {
+  let window = @app.LauncherWindow::new()
   let harness = @test_support.WidgetHarness::from_program(
     program=@app.program(entries=demo_entries(), open_target=fn(_target) {
       Ok(())
     }),
-    width=720.0,
-    height=480.0,
+    width=window.width,
+    height=window.height,
   )
   let runtime = harness.runtime()
   assert_true(runtime.focus_key(@app.QUERY_FIELD_KEY))
@@ -210,10 +220,11 @@ test "keyed query field takes focus and Enter opens the match" {
 
 ///|
 test "clicking a candidate selects it and returns focus to the query" {
+  let window = @app.LauncherWindow::new()
   let harness = @test_support.WidgetHarness::from_program(
     program=@app.program(entries=demo_entries()),
-    width=720.0,
-    height=480.0,
+    width=window.width,
+    height=window.height,
   )
   let runtime = harness.runtime()
   assert_true(runtime.focus_key(@app.QUERY_FIELD_KEY))

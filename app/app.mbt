@@ -69,6 +69,10 @@ pub struct Model {
   query : String
   screen : Screen
   status : String
+  /// The window the layout is drawn into. The host sizes the runtime and the
+  /// placement hook from the same value, so the app never assumes a viewport
+  /// it was not told about.
+  window : LauncherWindow
   /// Bumped on a row click so the row keys change; the focus trap then hands
   /// focus back to the query field. MoUI 0.10.7 has no app-level focus
   /// request.
@@ -97,6 +101,7 @@ pub(all) enum Msg {
 ///|
 pub fn Model::new(
   entries~ : Array[@moon_launcher.LauncherEntry] = [],
+  window~ : LauncherWindow = LauncherWindow::new(),
   clipboard_write~ : (String) -> Bool = fn(_text) { false },
   open_target~ : (String) -> Result[Unit, String] = fn(_target) {
     Err("当前平台不支持打开本机程序")
@@ -109,6 +114,7 @@ pub fn Model::new(
     query: "",
     screen: resolve_screen(entries, "", 0),
     status,
+    window,
     row_epoch: 0,
     clipboard_write,
     open_target,
@@ -328,15 +334,8 @@ fn key_commands() -> Array[@moui.ProgramCommand[Msg]] {
 pub fn view(model : Model) -> @moui.View[Msg] {
   let screen = model.screen
   let rows = screen.row_count()
-  let content_width = 680.0
-  let input_height = 48.0
-  let row_height = 36.0
-  let row_gap = 2.0
-  let gap = 8.0
-  // The window opens at 720×480; the field and the list share that height so a
-  // status line never pushes the list out of the window.
-  let status_height = if model.status == "" { 0.0 } else { 20.0 + gap }
-  let list_height = 440.0 - input_height - gap - status_height
+  let content_width = model.window.content_width()
+  let list_height = model.window.list_height(status=model.status != "")
   let items : Array[@moui.View[Msg]] = []
   match screen {
     Draft(draft) =>
@@ -347,7 +346,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
           selected=true,
           epoch=model.row_epoch,
           width=content_width,
-          height=row_height,
+          height=ROW_HEIGHT,
         ),
       )
     Candidates(candidates, selected) =>
@@ -359,7 +358,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
             selected=selected == index,
             epoch=model.row_epoch,
             width=content_width,
-            height=row_height,
+            height=ROW_HEIGHT,
           ),
         )
       }
@@ -377,7 +376,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
     )
   } else {
     scroll_view(
-      column(items, spacing=row_gap),
+      column(items, spacing=ROW_GAP),
       width=content_width,
       height=list_height,
       shows_indicator=true,
@@ -393,7 +392,7 @@ pub fn view(model : Model) -> @moui.View[Msg] {
       placeholder="搜索本机程序或系统项，或输入 = 计算",
       variant=@style.TextFieldVariant::Outline,
       width=content_width,
-      height=input_height,
+      height=INPUT_HEIGHT,
     ),
     list,
   ]
@@ -403,17 +402,18 @@ pub fn view(model : Model) -> @moui.View[Msg] {
         model.status,
         role=@style.TextRole::Caption,
         width=content_width,
-        height=20.0,
+        height=STATUS_HEIGHT,
         ellipsis=true,
       ),
     )
   }
-  center(column(children, spacing=gap).focus_trap())
+  center(column(children, spacing=STACK_GAP).focus_trap())
 }
 
 ///|
 pub fn program(
   entries~ : Array[@moon_launcher.LauncherEntry] = [],
+  window~ : LauncherWindow = LauncherWindow::new(),
   clipboard_write~ : (String) -> Bool = fn(_text) { false },
   open_target~ : (String) -> Result[Unit, String] = fn(_target) {
     Err("当前平台不支持打开本机程序")
@@ -422,7 +422,14 @@ pub fn program(
   status~ : String = "",
 ) -> @moui.Program[Model, Msg] {
   @moui.Program::simple(
-    init=Model::new(entries~, clipboard_write~, open_target~, dismiss~, status~),
+    init=Model::new(
+      entries~,
+      window~,
+      clipboard_write~,
+      open_target~,
+      dismiss~,
+      status~,
+    ),
     update~,
     view~,
   ).with_commands(commands=_model => key_commands())

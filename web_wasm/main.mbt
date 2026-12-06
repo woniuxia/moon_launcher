@@ -2,6 +2,7 @@
 /// Web host entry: assemble the demo program and hand it to the browser backend.
 #export_name("_start")
 pub fn start() -> Unit {
+  let window = @app.LauncherWindow::new()
   let clipboard = @web.app_environment().services().clipboard()
   let write_clipboard = fn(text : String) -> Bool {
     let mut copied = false
@@ -17,14 +18,15 @@ pub fn start() -> Unit {
   }
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program(
+      window~,
       clipboard_write=write_clipboard,
       status="浏览器版本没有本机程序列表",
     ),
-    width=720.0,
-    height=480.0,
+    width=window.width,
+    height=window.height,
   )
   ignore(runtime.focus_key(@app.QUERY_FIELD_KEY))
-  @apphost.run_app("Moon Launcher", runtime)
+  @apphost.run_app(window.title, runtime)
   .render_all(@webgpu_adapter.from_env())
   .backend(@web.entry())
   .run()
