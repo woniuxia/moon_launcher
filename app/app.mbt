@@ -7,12 +7,67 @@ using @views {button, center, column, scroll_view, text, text_field}
 pub const QUERY_FIELD_KEY : String = "launcher-query"
 
 ///|
-/// Launcher state: the catalog, the live query, the highlighted match and the
-/// last opened row.
+/// What the query puts on screen. One value carries the mode, the rows and the
+/// highlight, so a highlight can never point at a row that is not there.
+pub(all) enum Screen {
+  /// No catalog at all: this machine read no programs and no system rows.
+  EmptyCatalog
+  /// The catalog exists but the query matches none of it.
+  NoMatches
+  /// Calculation mode: exactly one row, the draft, always selected.
+  Draft(@moon_launcher.CalculationDraft)
+  /// Candidate rows, best first, with the highlight already inside the range.
+  Candidates(Array[@moon_launcher.LauncherEntry], Int32)
+}
+
+///|
+/// How many rows the selection can point at.
+fn Screen::row_count(self : Screen) -> Int32 {
+  match self {
+    EmptyCatalog | NoMatches => 0
+    Draft(_) => 1
+    Candidates(rows, _) => rows.length()
+  }
+}
+
+///|
+/// Rows for a query, with the highlight clamped into them: the one place that
+/// turns the catalog and the query into what the launcher shows. A new query
+/// starts over at the first row, so the highlight never carries over to a row
+/// with a different meaning.
+fn resolve_screen(
+  entries : Array[@moon_launcher.LauncherEntry],
+  query : String,
+  desired : Int32,
+) -> Screen {
+  match @moon_launcher.calculation_draft(query) {
+    Some(draft) => Draft(draft)
+    None => {
+      let candidates = @moon_launcher.filter_entries(entries, query)
+      if candidates.is_empty() {
+        if entries.is_empty() {
+          EmptyCatalog
+        } else {
+          NoMatches
+        }
+      } else if desired < 0 {
+        Candidates(candidates, 0)
+      } else if desired >= candidates.length() {
+        Candidates(candidates, candidates.length() - 1)
+      } else {
+        Candidates(candidates, desired)
+      }
+    }
+  }
+}
+
+///|
+/// Launcher state: the catalog, the live query, the screen the query produces,
+/// and the last opened row.
 pub struct Model {
   entries : Array[@moon_launcher.LauncherEntry]
   query : String
-  selected : Int32
+  screen : Screen
   status : String
   /// Bumped on a row click so the row keys change; the focus trap then hands
   /// focus back to the query field. MoUI 0.10.7 has no app-level focus
@@ -52,7 +107,7 @@ pub fn Model::new(
   {
     entries,
     query: "",
-    selected: 0,
+    screen: resolve_screen(entries, "", 0),
     status,
     row_epoch: 0,
     clipboard_write,
@@ -62,77 +117,70 @@ pub fn Model::new(
 }
 
 ///|
-/// Candidates for the current query. The view and `update` both derive them
-/// from the root package's filter so selection never points at a stale row.
-pub fn Model::matches(self : Model) -> Array[@moon_launcher.LauncherEntry] {
-  match self.draft() {
-    Some(_) => []
-    None => @moon_launcher.filter_entries(self.entries, self.query)
-  }
+/// Re-resolve the screen for this model's current query, moving the highlight
+/// to `desired` when the rows allow it.
+fn Model::with_screen(self : Model, desired : Int32) -> Model {
+  let screen = resolve_screen(self.entries, self.query, desired)
+  { ..self, screen, }
 }
 
 ///|
-/// The calculation row for the current query, when the query starts with `=`.
-pub fn Model::draft(self : Model) -> @moon_launcher.CalculationDraft? {
-  @moon_launcher.calculation_draft(self.query)
-}
-
-///|
-/// Rows the selection can point at: the calculation draft counts as one row.
-fn Model::row_count(self : Model) -> Int32 {
-  match self.draft() {
-    Some(_) => 1
-    None => self.matches().length()
-  }
-}
-
-///|
-pub fn Model::selected_entry(self : Model) -> @moon_launcher.LauncherEntry? {
-  let matches = self.matches()
-  if self.selected < 0 || self.selected >= matches.length() {
-    None
-  } else {
-    Some(matches[self.selected])
+/// The entry under the highlight. The screen keeps the highlight in range, so
+/// this only has to read it.
+fn selected_entry(model : Model) -> @moon_launcher.LauncherEntry? {
+  match model.screen {
+    Candidates(rows, selected) =>
+      if selected >= 0 && selected < rows.length() {
+        Some(rows[selected])
+      } else {
+        None
+      }
+    _ => None
   }
 }
 
 ///|
 pub fn update(model : Model, msg : Msg) -> Model {
   match msg {
-    QueryChanged(query) => reset_selection({ ..model, query, status: "", })
+    QueryChanged(query) => {
+      let next = { ..model, query, status: "", }
+      next.with_screen(0)
+    }
     Next => step_selection(model, 1)
     Previous => step_selection(model, -1)
     Confirm =>
-      match model.draft() {
-        Some(draft) => confirm_draft(model, draft)
-        None =>
-          match model.selected_entry() {
+      match model.screen {
+        Draft(draft) => confirm_draft(model, draft)
+        _ =>
+          match selected_entry(model) {
             Some(entry) => open_entry(model, entry)
             None => model
           }
       }
-    Clear => reset_selection({ ..model, query: "", status: "", })
+    Clear => {
+      let next = { ..model, query: "", status: "", }
+      next.with_screen(0)
+    }
     Choose(index) =>
-      match model.draft() {
-        Some(draft) =>
+      match model.screen {
+        Draft(draft) =>
           if index == 0 {
             { ..confirm_draft(model, draft), row_epoch: model.row_epoch + 1, }
           } else {
             model
           }
-        None => {
-          let matches = model.matches()
-          if index < 0 || index >= matches.length() {
+        Candidates(rows, _) =>
+          if index < 0 || index >= rows.length() {
             model
           } else {
             {
               ..model,
-              selected: index,
-              status: selected_label(matches[index]),
+              screen: Candidates(rows, index),
+              status: selected_label(rows[index]),
               row_epoch: model.row_epoch + 1,
             }
           }
-        }
+        _ => model
       }
   }
 }
@@ -192,22 +240,12 @@ fn calculation_error_label(error : @moon_launcher.CalculationError) -> String {
 
 ///|
 fn step_selection(model : Model, delta : Int32) -> Model {
-  let count = model.row_count()
-  {
-    ..model,
-    selected: @moon_launcher.move_selection(count, model.selected, delta),
-    status: "",
-  }
-}
-
-///|
-/// A new query or a cleared one starts over at the first candidate, so the
-/// highlight never carries over to a row with a different meaning.
-fn reset_selection(model : Model) -> Model {
-  if model.row_count() == 0 {
-    { ..model, selected: -1, }
-  } else {
-    { ..model, selected: 0, }
+  match model.screen {
+    Candidates(rows, selected) => {
+      let next = @moon_launcher.move_selection(rows.length(), selected, delta)
+      { ..model, screen: Candidates(rows, next), status: "", }
+    }
+    _ => { ..model, status: "", }
   }
 }
 
@@ -288,9 +326,8 @@ fn key_commands() -> Array[@moui.ProgramCommand[Msg]] {
 /// key legend takes a row away from the candidates; the status line appears
 /// only when there is something to report.
 pub fn view(model : Model) -> @moui.View[Msg] {
-  let matches = model.matches()
-  let draft = model.draft()
-  let rows = model.row_count()
+  let screen = model.screen
+  let rows = screen.row_count()
   let content_width = 680.0
   let input_height = 48.0
   let row_height = 36.0
@@ -301,37 +338,37 @@ pub fn view(model : Model) -> @moui.View[Msg] {
   let status_height = if model.status == "" { 0.0 } else { 20.0 + gap }
   let list_height = 440.0 - input_height - gap - status_height
   let items : Array[@moui.View[Msg]] = []
-  match draft {
-    Some(draft) =>
+  match screen {
+    Draft(draft) =>
       items.push(
         candidate_row(
           draft_title(draft),
           index=0,
-          selected=model.selected == 0,
+          selected=true,
           epoch=model.row_epoch,
           width=content_width,
           height=row_height,
         ),
       )
-    None =>
-      for index, entry in matches {
+    Candidates(candidates, selected) =>
+      for index, entry in candidates {
         items.push(
           candidate_row(
             entry.name,
             index~,
-            selected=model.selected == index,
+            selected=selected == index,
             epoch=model.row_epoch,
             width=content_width,
             height=row_height,
           ),
         )
       }
+    EmptyCatalog | NoMatches => ()
   }
   let list : @moui.View[Msg] = if rows == 0 {
-    let empty = if model.entries.is_empty() {
-      "没有读到本机的程序或系统项"
-    } else {
-      "没有匹配的候选项"
+    let empty = match screen {
+      EmptyCatalog => "没有读到本机的程序或系统项"
+      _ => "没有匹配的候选项"
     }
     center(
       text(empty, role=@style.TextRole::Caption),

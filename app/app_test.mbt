@@ -18,10 +18,38 @@ fn demo_model() -> @app.Model {
 }
 
 ///|
+/// Candidate names on screen, or none for a draft or an empty list.
+fn candidate_names(model : @app.Model) -> Array[String] {
+  match model.screen {
+    @app.Candidates(rows, _) => rows.map(fn(row) { row.name })
+    _ => []
+  }
+}
+
+///|
+/// The highlighted row index, or -1 when nothing is highlighted.
+fn highlighted(model : @app.Model) -> Int32 {
+  match model.screen {
+    @app.Candidates(_, selected) => selected
+    @app.Draft(_) => 0
+    _ => -1
+  }
+}
+
+///|
+/// The calculation draft row, when the screen is one.
+fn draft_of(model : @app.Model) -> @moon_launcher.CalculationDraft? {
+  match model.screen {
+    @app.Draft(draft) => Some(draft)
+    _ => None
+  }
+}
+
+///|
 test "next and previous wrap the selection" {
   let model = demo_model()
-  assert_eq(@app.update(model, @app.Next).selected, 1)
-  assert_eq(@app.update(model, @app.Previous).selected, 3)
+  assert_eq(highlighted(@app.update(model, @app.Next)), 1)
+  assert_eq(highlighted(@app.update(model, @app.Previous)), 3)
 }
 
 ///|
@@ -36,33 +64,33 @@ test "update keeps the entry list" {
 ///|
 test "query filters candidates and resets the highlight" {
   let model = @app.update(demo_model(), @app.QueryChanged("note"))
-  assert_eq(model.matches().length(), 1)
-  assert_eq(model.selected, 0)
-  assert_eq(model.matches()[0].name, "Text Editor")
+  assert_eq(candidate_names(model).length(), 1)
+  assert_eq(highlighted(model), 0)
+  assert_eq(candidate_names(model)[0], "Text Editor")
   let stepped = @app.update(
     @app.update(demo_model(), @app.QueryChanged("t")),
     @app.Next,
   )
-  assert_eq(stepped.selected, 1)
+  assert_eq(highlighted(stepped), 1)
   let narrowed = @app.update(stepped, @app.QueryChanged("term"))
-  assert_eq(narrowed.matches().length(), 1)
-  assert_eq(narrowed.selected, 0)
+  assert_eq(candidate_names(narrowed).length(), 1)
+  assert_eq(highlighted(narrowed), 0)
 }
 
 ///|
 test "a query without matches leaves nothing selected" {
   let model = @app.update(demo_model(), @app.QueryChanged("zzz"))
-  assert_eq(model.matches().length(), 0)
-  assert_eq(model.selected, -1)
+  assert_eq(candidate_names(model).length(), 0)
+  assert_eq(highlighted(model), -1)
   assert_eq(@app.update(model, @app.Confirm).status, "")
 }
 
 ///|
 test "arrow keys step through the filtered candidates" {
   let model = @app.update(demo_model(), @app.QueryChanged("t"))
-  assert_eq(model.matches().length(), 3)
-  assert_eq(@app.update(model, @app.Next).selected, 1)
-  assert_eq(@app.update(model, @app.Previous).selected, 2)
+  assert_eq(candidate_names(model).length(), 3)
+  assert_eq(highlighted(@app.update(model, @app.Next)), 1)
+  assert_eq(highlighted(@app.update(model, @app.Previous)), 2)
 }
 
 ///|
@@ -111,7 +139,7 @@ test "choosing a row selects it without opening it" {
   })
   let query = @app.update(model, @app.QueryChanged("t"))
   let chosen = @app.update(query, @app.Choose(2))
-  assert_eq(chosen.selected, 2)
+  assert_eq(highlighted(chosen), 2)
   assert_eq(chosen.status, "已选择 Calculator · calc.exe")
   assert_eq(chosen.row_epoch, query.row_epoch + 1)
   assert_eq(opened.val, "")
@@ -122,8 +150,20 @@ test "clear resets the query, highlight and status" {
   let model = @app.update(demo_model(), @app.QueryChanged("term"))
   let cleared = @app.update(@app.update(model, @app.Confirm), @app.Clear)
   assert_eq(cleared.query, "")
-  assert_eq(cleared.selected, 0)
+  assert_eq(highlighted(cleared), 0)
   assert_eq(cleared.status, "")
+}
+
+///|
+test "narrowing after stepping keeps the highlight on a real row" {
+  let stepped = @app.update(
+    @app.update(demo_model(), @app.QueryChanged("t")),
+    @app.Next,
+  )
+  assert_eq(highlighted(stepped), 1)
+  let narrowed = @app.update(stepped, @app.QueryChanged("e"))
+  assert_eq(candidate_names(narrowed).length(), 4)
+  assert_eq(highlighted(narrowed), 0)
 }
 
 ///|

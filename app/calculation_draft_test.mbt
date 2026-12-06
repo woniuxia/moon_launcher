@@ -1,11 +1,11 @@
 ///|
 test "a leading equals sign shows only the calculation draft" {
   let model = @app.update(@app.Model::new(), @app.QueryChanged("=1+2"))
-  assert_eq(model.matches().length(), 0)
-  assert_eq(model.selected, 0)
-  assert_eq(model.draft().unwrap().outcome, @moon_launcher.Value(3.0))
-  assert_eq(@app.update(model, @app.Next).selected, 0)
-  assert_eq(@app.update(model, @app.Previous).selected, 0)
+  assert_eq(candidate_names(model).length(), 0)
+  assert_eq(highlighted(model), 0)
+  assert_eq(draft_of(model).unwrap().outcome, @moon_launcher.Value(3.0))
+  assert_eq(highlighted(@app.update(model, @app.Next)), 0)
+  assert_eq(highlighted(@app.update(model, @app.Previous)), 0)
 }
 
 ///|
@@ -19,7 +19,7 @@ test "enter copies a valid calculation result" {
   let confirmed = @app.update(model, @app.Confirm)
   assert_eq(copied.val, "3")
   assert_eq(confirmed.status, "已复制 3")
-  assert_eq(confirmed.draft().unwrap().outcome, @moon_launcher.Value(3.0))
+  assert_eq(draft_of(confirmed).unwrap().outcome, @moon_launcher.Value(3.0))
 }
 
 ///|
@@ -30,7 +30,7 @@ test "a scientific notation expression copies its plain result" {
     true
   })
   let model = @app.update(model, @app.QueryChanged("=1.5e3"))
-  assert_eq(model.draft().unwrap().outcome, @moon_launcher.Value(1500.0))
+  assert_eq(draft_of(model).unwrap().outcome, @moon_launcher.Value(1500.0))
   let confirmed = @app.update(model, @app.Confirm)
   assert_eq(copied.val, "1500")
   assert_eq(confirmed.status, "已复制 1500")
@@ -58,7 +58,7 @@ test "enter ignores an unfinished expression" {
   assert_eq(copied.val, "")
   assert_eq(confirmed.status, "")
   assert_eq(
-    confirmed.draft().unwrap().outcome,
+    draft_of(confirmed).unwrap().outcome,
     @moon_launcher.Failed(@moon_launcher.IncompleteExpression),
   )
 }
@@ -85,8 +85,8 @@ test "clear leaves calculation mode" {
   )
   let cleared = @app.update(model, @app.Clear)
   assert_eq(cleared.query, "")
-  assert_true(cleared.draft() is None)
-  assert_eq(cleared.matches().length(), 4)
+  assert_true(draft_of(cleared) is None)
+  assert_eq(candidate_names(cleared).length(), 4)
 }
 
 ///|
