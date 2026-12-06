@@ -33,7 +33,7 @@ This is a [MoonBit](https://docs.moonbitlang.com) project.
 - MoonBit 工具链由 mise 托管（`mise.toml`，版本 `1.0.0-rc1+3c0520448`，`[env] MOON_HOME` 指向安装目录）；换版本要同步 `moonbit_sha256_windows_x64` 并 `mise install`。
 - 平台是 Windows + PowerShell：命令串联用 `;`，不用 `&&`。
 - 关键路径：`moon.mod`（模块与依赖）、`moon.pkg`（包依赖）、`moon_launcher.mbt`（根包实现）、`cmd/main/`（入口）、`scripts/`（mise postinstall）、`.github/workflows/stable_check.yml`（CI）。
-- 外部资料：`docs/moonbit/` 是 MoonBit 官方文档（`moonbitlang/moonbit-docs`）的快照，`language-reference.md` 覆盖语言语义，`toolchain-reference.md` 覆盖 `moon` 构建系统、`moon ide`、模块/包配置与命令参考；查 API、配置字段或命令参数先看这里，不要凭记忆。文件头记录了上游提交号和生成方式。
+- 外部资料：MoonBit 官方文档在线查 https://docs.moonbitlang.com/en/latest/ （`language/` 语言语义，`toolchain/` 的 `moon` 构建系统、`moon ide`、模块/包配置与命令参考）；查 API、配置字段或命令参数先看这里，不要凭记忆。上游 `LICENSE.md` 规定散文正文在 2024-07-04 前新增的部分版权保留、其后为 CC BY-SA 4.0，代码示例才是 Apache-2.0，所以 **不要把官方文档正文快照提交进仓库**；确需离线副本就抓取到 `.tools/moonbit-docs/`（已被 `.gitignore` 忽略）。
 - 当前没有实际测试（`*_test.mbt` / `*_wbtest.mbt` 只有占位注释，`moon test` 报 `no test entry found`）：新增行为自带测试，不要假设已有基线。
 
 ## 3. 开工闸门
