@@ -1,8 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "huahua/moon_launcher"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
-pub fn filter_entries(Array[LauncherEntry], String) -> Array[LauncherEntry]
+pub fn filter_entries(Array[LauncherEntry], String, usage? : Map[String, UsageRecord], aliases? : Map[String, String]) -> Array[LauncherEntry]
 
 pub fn match_highlight(LauncherEntry, String) -> MatchHighlight?
 
@@ -10,9 +14,13 @@ pub fn move_selection(Int32, Int32, Int32) -> Int32
 
 pub fn parse_catalog(String) -> Array[LauncherEntry]
 
+pub fn parse_state(String) -> Result[LauncherState, String]
+
 pub fn path_draft(String, home? : String) -> PathDraft?
 
 pub fn render_menu(Array[LauncherEntry], Int32) -> String
+
+pub fn render_state(LauncherState) -> String
 
 // Errors
 
@@ -28,6 +36,14 @@ pub(all) struct LauncherEntry {
 }
 pub fn LauncherEntry::new(name~ : String, target~ : String) -> Self
 
+pub(all) struct LauncherState {
+  aliases : Map[String, String]
+  usage : Map[String, UsageRecord]
+  extra : Map[String, @json.Json]
+}
+pub fn LauncherState::new() -> Self
+pub fn LauncherState::record_open(Self, String, Int64) -> Self
+
 pub(all) struct MatchHighlight {
   in_name : Bool
   ranges : Array[CharRange]
@@ -37,6 +53,11 @@ pub(all) struct PathDraft {
   text : String
   target : String
   local_path : Bool
+}
+
+pub(all) struct UsageRecord {
+  count : Int64
+  last_opened : Int64
 }
 
 // Type aliases

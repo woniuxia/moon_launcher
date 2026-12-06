@@ -15,6 +15,7 @@ pub(all) enum PlatformError {
   Catalog(Int32)
   Hotkey(Int32, Int32)
   Placement(Int32, Int32)
+  State(Int32, Int32)
 }
 pub fn PlatformError::describe(Self) -> String
 

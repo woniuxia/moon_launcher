@@ -140,40 +140,224 @@ fn compare_rank(left : Int32, right : Int32) -> Int32 {
 }
 
 ///|
-/// Candidates for `query`, ordered by how well they match and then by name.
+/// How many rows an empty query offers: the entries used most recently.
+const RECENT_LIMIT : Int32 = 10
+
+///|
+/// One entry that matched, with everything its order needs read once per entry
+/// instead of once per comparison: the rank and whether an **alias** or the
+/// entry's own name produced it, plus the **usage record** and the row.
+priv struct RankedEntry {
+  rank : Int32
+  via_alias : Bool
+  count : Int64
+  last_opened : Int64
+  entry : LauncherEntry
+}
+
+///|
+/// Candidates for `query`, ordered by how well they match and then by use.
 ///
-/// An empty query keeps every row in catalog order. Matching is a
-/// case-insensitive substring search over the name and the target; typing
-/// `Ter` and `term` both find `Terminal`.
+/// An empty query offers the **recently used** rows (`RECENT_LIMIT` of them,
+/// latest first), and the whole catalog in catalog order when nothing has been
+/// used yet. Matching is a case-insensitive substring search over the name and
+/// the target; typing `Ter` and `term` both find `Terminal`.
+///
+/// `usage~` and `aliases~` are the state file's two maps: usage breaks ties
+/// inside one rank, and an **alias** hit counts as a hit on the entry at the
+/// rank the alias spelling reaches, but always behind the entries whose own
+/// name reaches the same rank.
 pub fn filter_entries(
   entries : Array[LauncherEntry],
   query : String,
+  usage~ : Map[String, UsageRecord] = Map([]),
+  aliases~ : Map[String, String] = Map([]),
 ) -> Array[LauncherEntry] {
   let needle = query.trim().to_lower()
   if needle.is_empty() {
-    return entries.iter().to_array()
+    return recent_entries(entries, usage)
   }
-  let ranked : Array[(Int32, LauncherEntry)] = []
+  let aliases_of = aliases_by_target(aliases)
+  let ranked : Array[RankedEntry] = []
   for entry in entries {
-    match match_rank(entry, needle) {
-      Some(rank) => ranked.push((rank, entry))
+    let (rank, via_alias) = match entry_rank(entry, needle, aliases_of) {
+      Some(found) => found
+      None => continue
+    }
+    let (count, last_opened) = match usage.get(entry.target) {
+      Some(record) => (record.count, record.last_opened)
+      None => (0L, 0L)
+    }
+    ranked.push({ rank, via_alias, count, last_opened, entry, })
+  }
+  ranked.sort_by(compare_ranked)
+  ranked.map(fn(row) { row.entry })
+}
+
+///|
+/// The rank `entry` matches `needle` at, and whether an **alias** of it reached
+/// that rank. A hit on the entry's own name wins a tie, so a row whose name and
+/// alias reach the same rank counts as a name hit.
+fn entry_rank(
+  entry : LauncherEntry,
+  needle : StringView,
+  aliases_of : Map[String, Array[String]],
+) -> (Int32, Bool)? {
+  let mut best : Int32? = match_rank(entry, needle)
+  let mut via_alias = false
+  match aliases_of.get(entry.target) {
+    Some(names) =>
+      for spelling in names {
+        match alias_rank(spelling, needle) {
+          None => ()
+          Some(rank) =>
+            match best {
+              None => {
+                best = Some(rank)
+                via_alias = true
+              }
+              Some(current) =>
+                if rank < current {
+                  best = Some(rank)
+                  via_alias = true
+                }
+            }
+        }
+      }
+    None => ()
+  }
+  match best {
+    Some(rank) => Some((rank, via_alias))
+    None => None
+  }
+}
+
+///|
+/// The rank an **alias** spelling reaches on its own: the same literal tiers the
+/// name has, without pinyin and without the target tier. An alias is a name the
+/// user typed by hand, so it is matched the way a name is - literally - and it
+/// never turns into a pinyin hit of its own.
+fn alias_rank(spelling : String, needle : StringView) -> Int32? {
+  let name = spelling.to_lower()
+  if name.length() == needle.length() && name.has_prefix(needle) {
+    return Some(RANK_EXACT_NAME)
+  }
+  if name.has_prefix(needle) {
+    return Some(RANK_NAME_PREFIX)
+  }
+  if word_prefix_matches(name, needle) {
+    return Some(RANK_WORD_PREFIX)
+  }
+  if name.contains(needle) {
+    return Some(RANK_NAME_CONTAINS)
+  }
+  None
+}
+
+///|
+/// The alias map turned around: target -> its aliases, in dictionary order so
+/// the order never depends on how the file was written.
+fn aliases_by_target(
+  aliases : Map[String, String],
+) -> Map[String, Array[String]] {
+  let by_target : Map[String, Array[String]] = Map([])
+  for spelling in sorted_keys(aliases.keys()) {
+    match aliases.get(spelling) {
+      Some(target) =>
+        match by_target.get(target) {
+          Some(names) => names.push(spelling)
+          None => by_target.set(target, [spelling])
+        }
       None => ()
     }
   }
-  ranked.sort_by(fn(left, right) {
-    let by_rank = compare_rank(left.0, right.0)
-    if by_rank != 0 {
-      by_rank
-    } else {
-      let by_length = compare_rank(left.1.name.length(), right.1.name.length())
-      if by_length != 0 {
-        by_length
+  by_target
+}
+
+///|
+/// The order inside one rank: a name hit before an **alias** hit, then the most
+/// used, then the most recent, then the shorter and finally the alphabetical
+/// name. Frequency and recency never move a row across ranks.
+fn compare_ranked(left : RankedEntry, right : RankedEntry) -> Int32 {
+  let by_rank = compare_rank(left.rank, right.rank)
+  if by_rank != 0 {
+    return by_rank
+  }
+  if left.via_alias != right.via_alias {
+    return if left.via_alias { 1 } else { -1 }
+  }
+  if left.count != right.count {
+    return if left.count > right.count { -1 } else { 1 }
+  }
+  if left.last_opened != right.last_opened {
+    return if left.last_opened > right.last_opened { -1 } else { 1 }
+  }
+  compare_by_use(left.entry, right.entry)
+}
+
+///|
+/// The tail of every order here: the shorter name first, then the alphabetical
+/// one, so the result never depends on the catalog's own order.
+fn compare_by_use(left : LauncherEntry, right : LauncherEntry) -> Int32 {
+  let by_length = compare_rank(left.name.length(), right.name.length())
+  if by_length != 0 {
+    by_length
+  } else {
+    compare_by_name(left, right)
+  }
+}
+
+///|
+/// What an empty query offers: the entries with a **usage record**, latest use
+/// first and at most `RECENT_LIMIT` of them.
+///
+/// Usage that no catalog row claims - a **path draft** opens files and URLs that
+/// are not rows - offers nothing, so a state file full of those still falls back
+/// to the whole catalog instead of an empty list.
+fn recent_entries(
+  entries : Array[LauncherEntry],
+  usage : Map[String, UsageRecord],
+) -> Array[LauncherEntry] {
+  if usage.is_empty() {
+    return entries.iter().to_array()
+  }
+  let recent : Array[(UsageRecord, LauncherEntry)] = []
+  for entry in entries {
+    match usage.get(entry.target) {
+      Some(record) => recent.push((record, entry))
+      None => ()
+    }
+  }
+  if recent.is_empty() {
+    return entries.iter().to_array()
+  }
+  recent.sort_by(fn(left, right) {
+    let (left_record, left_entry) = left
+    let (right_record, right_entry) = right
+    if left_record.last_opened != right_record.last_opened {
+      return if left_record.last_opened > right_record.last_opened {
+        -1
       } else {
-        compare_by_name(left.1, right.1)
+        1
       }
     }
+    if left_record.count != right_record.count {
+      return if left_record.count > right_record.count { -1 } else { 1 }
+    }
+    compare_by_use(left_entry, right_entry)
   })
-  ranked.map(fn(pair) { pair.1 })
+  let limit = if recent.length() < RECENT_LIMIT {
+    recent.length()
+  } else {
+    RECENT_LIMIT
+  }
+  let rows : Array[LauncherEntry] = []
+  let mut index = 0
+  while index < limit {
+    rows.push(recent[index].1)
+    index = index + 1
+  }
+  rows
 }
 
 ///|

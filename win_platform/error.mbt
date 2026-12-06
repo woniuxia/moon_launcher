@@ -9,6 +9,8 @@ pub(all) enum PlatformError {
   Hotkey(Int32, Int32)
   /// Placement stub status code, plus the Win32 error behind it (0 when none).
   Placement(Int32, Int32)
+  /// State-file stub status code, plus the Win32 error behind it (0 when none).
+  State(Int32, Int32)
 }
 
 ///|
@@ -21,6 +23,8 @@ pub fn PlatformError::describe(self : PlatformError) -> String {
       with_win32_error(describe_hotkey(status), win32_error)
     Placement(status, win32_error) =>
       with_win32_error(describe_placement(status), win32_error)
+    State(status, win32_error) =>
+      with_win32_error(describe_state(status), win32_error)
   }
 }
 
@@ -81,5 +85,17 @@ fn describe_placement(status : Int32) -> String {
     3 => "无法安装窗口居中钩子"
     4 => "窗口尺寸无效"
     _ => "未知的窗口居中状态码 \{status}"
+  }
+}
+
+///|
+fn describe_state(status : Int32) -> String {
+  match status {
+    // Written by the state stub: no AppData folder to write under, a failed
+    // read or write, and the non-Windows branch's "no state file here".
+    1 => "找不到 AppData 目录"
+    2 => "状态文件读写失败"
+    1633 => "当前平台不支持状态文件"
+    _ => "未知的状态文件状态码 \{status}"
   }
 }

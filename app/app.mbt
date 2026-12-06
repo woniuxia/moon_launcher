@@ -78,6 +78,7 @@ fn resolve_screen(
   query : String,
   desired : Int32,
   pasted : String?,
+  state : @moon_launcher.LauncherState,
 ) -> Screen {
   for command in commands {
     match (command.accept)(query, pasted) {
@@ -85,18 +86,25 @@ fn resolve_screen(
       None => ()
     }
   }
-  candidate_screen(entries, query, desired)
+  candidate_screen(entries, query, desired, state)
 }
 
 ///|
 /// The fallback screen no query command claimed: matching candidates, with the
-/// highlight clamped into them.
+/// highlight clamped into them. The state file's aliases and usage records go in
+/// here, at the one place the catalog turns into rows.
 fn candidate_screen(
   entries : Array[@moon_launcher.LauncherEntry],
   query : String,
   desired : Int32,
+  state : @moon_launcher.LauncherState,
 ) -> Screen {
-  let candidates = @moon_launcher.filter_entries(entries, query)
+  let candidates = @moon_launcher.filter_entries(
+    entries,
+    query,
+    usage=state.usage,
+    aliases=state.aliases,
+  )
   if candidates.is_empty() {
     if entries.is_empty() {
       EmptyCatalog
@@ -154,6 +162,40 @@ pub fn PathAccess::new(
   exists~ : (String) -> Bool,
 ) -> PathAccess {
   { home, exists, }
+}
+
+///|
+/// The launcher's state file as the host sees it: what the file says, how to
+/// replace it, and what time it is when a **usage record** is stamped.
+///
+/// A host entry injects this value; `app` imports no platform package, so a host
+/// without a state file injects nothing and the launcher then keeps no
+/// **aliases** and no **usage records** at all. This is the same capability shape
+/// as `PathAccess`: one record of host answers, injected optionally, and
+/// behaviour that only exists while the record does.
+pub(all) struct StateAccess {
+  /// The state file's text, `Ok(None)` when the file does not exist yet, or why
+  /// it could not be read. A missing file is not a failure: the launcher starts
+  /// from the empty state and writes the file on the first open.
+  load : () -> Result[String?, String]
+  /// Replace the state file's text. The host keeps the file it replaces beside
+  /// it as `state.json.bak`, so a save never destroys text the launcher failed to
+  /// parse; the file that was there is recoverable even after the launcher has
+  /// written over it.
+  save : (String) -> Result[Unit, String]
+  /// Milliseconds since the Unix epoch, or `None` on a host without a clock: a
+  /// **usage record** then keeps `last_opened` at 0 and only `count` orders the
+  /// rows.
+  now : (() -> Int64)?
+}
+
+///|
+pub fn StateAccess::new(
+  load~ : () -> Result[String?, String],
+  save~ : (String) -> Result[Unit, String],
+  now~ : (() -> Int64)? = None,
+) -> StateAccess {
+  { load, save, now, }
 }
 
 ///|
@@ -336,6 +378,13 @@ pub struct Model {
   /// the model so one value carries the dispatch order, and so a test can add a
   /// command without editing `update`.
   priv commands : Array[QueryCommand]
+  /// Everything that survives a restart: the **aliases** and **usage records**
+  /// read from the state file, plus what this session has added to them.
+  state : @moon_launcher.LauncherState
+  /// Injected by the host entry: reads and writes the state file and supplies
+  /// the clock a **usage record** is stamped with. `None` means the launcher
+  /// keeps nothing between runs and opens exactly what it always opened.
+  state_access : StateAccess?
 }
 
 ///|
@@ -369,13 +418,17 @@ pub fn Model::new(
   /// cannot answer them. `None` means the path command is not registered: no
   /// query is recognised as a path and the catalog filter keeps the query.
   path_access~ : PathAccess? = None,
+  /// The state file and the clock, or `None` when the host keeps nothing between
+  /// runs. `None` leaves the catalog in its own order and registers no aliases.
+  state_access~ : StateAccess? = None,
 ) -> Model {
+  let (state, state_note) = load_state(state_access)
   let commands = query_commands(path_access)
   {
     entries,
     query: "",
-    screen: resolve_screen(commands, entries, "", 0, None),
-    status,
+    screen: resolve_screen(commands, entries, "", 0, None, state),
+    status: join_status(status, state_note),
     window,
     row_epoch: 0,
     clipboard_write,
@@ -384,6 +437,55 @@ pub fn Model::new(
     open_target,
     dismiss,
     commands,
+    state,
+    state_access,
+  }
+}
+
+///|
+/// The state the file holds at startup, plus the reason it could not be read.
+///
+/// Every failure degrades to the empty state instead of stopping the launcher:
+/// a launcher that cannot read its own file still opens programs, and the note
+/// it returns is what the status line shows so the degradation is visible rather
+/// than silent. Nothing is written until the first successful open, so the file
+/// that failed to parse is still there to be inspected.
+fn load_state(access : StateAccess?) -> (@moon_launcher.LauncherState, String) {
+  match access {
+    None => (@moon_launcher.LauncherState::new(), "")
+    Some(access) => {
+      let answer = (access.load)()
+      match answer {
+        Err(reason) =>
+          (
+            @moon_launcher.LauncherState::new(),
+            "状态文件读取失败：\{reason}",
+          )
+        Ok(None) => (@moon_launcher.LauncherState::new(), "")
+        Ok(Some(text)) =>
+          match @moon_launcher.parse_state(text) {
+            Ok(state) => (state, "")
+            Err(reason) =>
+              (
+                @moon_launcher.LauncherState::new(),
+                "状态文件无法解析：\{reason}",
+              )
+          }
+      }
+    }
+  }
+}
+
+///|
+/// The status line with a state-file note beside it; one of them is always empty
+/// on its own.
+fn join_status(status : String, note : String) -> String {
+  if note.is_empty() {
+    status
+  } else if status.is_empty() {
+    note
+  } else {
+    "\{status} · \{note}"
   }
 }
 
@@ -397,6 +499,7 @@ fn Model::with_screen(self : Model, desired : Int32) -> Model {
     self.query,
     desired,
     self.pasted,
+    self.state,
   )
   { ..self, screen, }
 }
@@ -495,16 +598,63 @@ fn choose_screen(model : Model, index : Int32) -> Model? {
 
 ///|
 /// Hand the row's target to the shell. A successful open also asks the host to
-/// hide the launcher; a failed one keeps the window up so the reason is
-/// readable. `opened` is the name the status line reports, which is the row's
-/// name for a candidate and the target itself for a path draft.
+/// hide the launcher and counts the open into the **usage record**; a failed one
+/// keeps the window up so the reason is readable. `opened` is the name the
+/// status line reports, which is the row's name for a candidate and the target
+/// itself for a path draft.
 fn open_in_shell(model : Model, target : String, opened : String) -> Model {
   match (model.open_target)(target) {
     Ok(_) => {
       (model.dismiss)()
-      { ..model, status: "已打开 \{opened}", }
+      let (recorded, note) = record_open(model, target)
+      {
+        ..recorded.with_screen(current_selection(model)),
+        status: join_status("已打开 \{opened}", note),
+      }
     }
     Err(reason) => { ..model, status: "打开失败：\{reason}", }
+  }
+}
+
+///|
+/// Count one successful open of `target` into the **usage record** and save the
+/// state file. The returned note is why the save failed, empty when it was
+/// written or when there was nothing to write.
+///
+/// Only a target the catalog holds is recorded: a **path draft** opens a file or
+/// a URL that is not a row, and a record for it would ask the next session's
+/// recent list about something it can never show. The save is attempted even
+/// after a load failed, because the host backs the old file up before replacing
+/// it: the session's records survive the restart, and the file that could not be
+/// parsed survives as `state.json.bak`.
+fn record_open(model : Model, target : String) -> (Model, String) {
+  match model.state_access {
+    None => (model, "")
+    Some(access) => {
+      if !model.entries.any(entry => entry.target == target) {
+        return (model, "")
+      }
+      let now = match access.now {
+        Some(clock) => clock()
+        None => 0L
+      }
+      let state = model.state.record_open(target, now)
+      let next = { ..model, state, }
+      match (access.save)(@moon_launcher.render_state(state)) {
+        Ok(_) => (next, "")
+        Err(reason) => (next, "状态未保存：\{reason}")
+      }
+    }
+  }
+}
+
+///|
+/// The highlighted row index, or 0 when nothing is highlighted: what a rebuilt
+/// screen should keep pointing at.
+fn current_selection(model : Model) -> Int32 {
+  match model.screen {
+    Candidates(_, selected) => if selected < 0 { 0 } else { selected }
+    _ => 0
   }
 }
 
@@ -1085,6 +1235,7 @@ pub fn program(
   dismiss~ : () -> Unit = fn() { () },
   status~ : String = "",
   path_access~ : PathAccess? = None,
+  state_access~ : StateAccess? = None,
 ) -> @moui.Program[Model, Msg] {
   @moui.Program::new(
     init=fn() {
@@ -1098,6 +1249,7 @@ pub fn program(
           dismiss~,
           status~,
           path_access~,
+          state_access~,
         ),
         @moui.Effect::none(),
       )

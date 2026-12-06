@@ -56,6 +56,15 @@ fn main {
     @programs.path_exists(path)
   })
   let dismiss = fn() { ignore(@hotkey.hide_window()) }
+  // The state file and the clock are injected together: without them the
+  // launcher keeps no aliases and no usage records, and an empty query lists the
+  // whole catalog in name order. The backup of a replaced file and the shape of
+  // the text are `win_programs`' and the root package's business.
+  let state_access = @app.StateAccess::new(
+    load=fn() { @programs.read_state() },
+    save=fn(text) { @programs.write_state(text) },
+    now=Some(fn() { @programs.now_millis() }),
+  )
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program(
       entries~,
@@ -66,6 +75,7 @@ fn main {
       dismiss~,
       status=notice,
       path_access=Some(path_access),
+      state_access=Some(state_access),
     ),
     width=window.width,
     height=window.height,

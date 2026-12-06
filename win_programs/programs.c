@@ -11,6 +11,12 @@
 // points (`USERPROFILE`). Both are one call, and both answers are plain data the
 // MoonBit side judges.
 //
+// The launcher's own state file is here too: where `%APPDATA%\MoonLauncher` is
+// (`SHGetKnownFolderPath`, the directory created on the way), reading a file and
+// replacing one, and the wall clock a usage record is stamped with. Judging the
+// file's text, and keeping the file it replaces as a backup, stays on the MoonBit
+// side - this stub reads bytes and writes bytes.
+//
 // `ShellExecuteW` is the opener. Its HINSTANCE-style return value is a Win32
 // error code whenever it is 32 or below, which the caller turns into a reason
 // the status line can show. It opens a file, a directory and a URL alike, so the
@@ -364,6 +370,190 @@ int32_t moon_launcher_programs_path_exists(moonbit_bytes_t path) {
   return 1;
 }
 
+// The state file's two last-error cells. `g_state_status` is the stub's own
+// small code space (0 ok, 1 no such file, 2 failure, and the unsupported code on
+// the other branch), `g_state_win32` whatever `GetLastError` said behind it.
+static int32_t g_state_status = 0;
+static int32_t g_state_win32 = 0;
+
+// `%APPDATA%\MoonLauncher\state.json`, with the directory created. An empty
+// answer means there is no AppData folder to write under, which the MoonBit side
+// reports instead of guessing a directory.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_state_path(void) {
+  g_state_status = 0;
+  g_state_win32 = 0;
+  wchar_t *appdata = NULL;
+  if (SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, NULL, &appdata) != S_OK ||
+      appdata == NULL) {
+    g_state_status = 1;
+    g_state_win32 = (int32_t)GetLastError();
+    if (appdata != NULL) {
+      CoTaskMemFree(appdata);
+    }
+    return moonbit_make_bytes(0, 0);
+  }
+  wchar_t directory[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  int length = _snwprintf(directory, MOON_LAUNCHER_PROGRAMS_PATH_MAX,
+                          L"%ls\\MoonLauncher", appdata);
+  CoTaskMemFree(appdata);
+  if (length <= 0 || length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    g_state_status = 2;
+    g_state_win32 = ERROR_BUFFER_OVERFLOW;
+    return moonbit_make_bytes(0, 0);
+  }
+  // Creating it every time is cheaper than remembering whether the last call
+  // did, and the directory is the only place this stub writes.
+  if (!CreateDirectoryW(directory, NULL) &&
+      GetLastError() != ERROR_ALREADY_EXISTS) {
+    g_state_status = 2;
+    g_state_win32 = (int32_t)GetLastError();
+    return moonbit_make_bytes(0, 0);
+  }
+  wchar_t path[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  length = _snwprintf(path, MOON_LAUNCHER_PROGRAMS_PATH_MAX,
+                      L"%ls\\state.json", directory);
+  if (length <= 0 || length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    g_state_status = 2;
+    g_state_win32 = ERROR_BUFFER_OVERFLOW;
+    return moonbit_make_bytes(0, 0);
+  }
+  return moon_launcher_bytes_from_wide(path);
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_state_status(void) {
+  return g_state_status;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_state_win32_error(void) {
+  return g_state_win32;
+}
+
+// A file that is not there is `g_state_status = 1`, which the MoonBit side reads
+// as "no state yet", not as a failure: the first save creates it.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_state_read(moonbit_bytes_t path) {
+  g_state_status = 0;
+  g_state_win32 = 0;
+  wchar_t *wide = moon_launcher_programs_wide_from_bytes(path);
+  if (wide == NULL) {
+    g_state_status = 2;
+    g_state_win32 = ERROR_INVALID_PARAMETER;
+    return moonbit_make_bytes(0, 0);
+  }
+  HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+  free(wide);
+  if (file == INVALID_HANDLE_VALUE) {
+    DWORD error = GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+      g_state_status = 1;
+    } else {
+      g_state_status = 2;
+      g_state_win32 = (int32_t)error;
+    }
+    return moonbit_make_bytes(0, 0);
+  }
+  moon_launcher_buffer buffer;
+  memset(&buffer, 0, sizeof(buffer));
+  char chunk[4096];
+  for (;;) {
+    DWORD read = 0;
+    if (!ReadFile(file, chunk, sizeof(chunk), &read, NULL)) {
+      g_state_status = 2;
+      g_state_win32 = (int32_t)GetLastError();
+      CloseHandle(file);
+      free(buffer.data);
+      return moonbit_make_bytes(0, 0);
+    }
+    if (read == 0) {
+      break;
+    }
+    if (!moon_launcher_buffer_append(&buffer, chunk, (size_t)read)) {
+      g_state_status = 2;
+      g_state_win32 = ERROR_NOT_ENOUGH_MEMORY;
+      CloseHandle(file);
+      free(buffer.data);
+      return moonbit_make_bytes(0, 0);
+    }
+  }
+  CloseHandle(file);
+  moonbit_bytes_t bytes = moonbit_make_bytes((int32_t)buffer.length, 0);
+  if (bytes != NULL && buffer.length > 0) {
+    memcpy(bytes, buffer.data, buffer.length);
+  }
+  free(buffer.data);
+  return bytes;
+}
+
+// Replace the file, creating it when it is not there. The backup of whatever it
+// held is the MoonBit side's job: it reads the file first and writes the copy, so
+// this stays one write of one buffer.
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_state_write(moonbit_bytes_t path, moonbit_bytes_t text) {
+  g_state_status = 0;
+  g_state_win32 = 0;
+  wchar_t *wide = moon_launcher_programs_wide_from_bytes(path);
+  if (wide == NULL) {
+    g_state_status = 2;
+    g_state_win32 = ERROR_INVALID_PARAMETER;
+    return g_state_status;
+  }
+  HANDLE file = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+  free(wide);
+  if (file == INVALID_HANDLE_VALUE) {
+    g_state_status = 2;
+    g_state_win32 = (int32_t)GetLastError();
+    return g_state_status;
+  }
+  int32_t length = (int32_t)Moonbit_array_length(text);
+  const char *data = (const char *)text;
+  int32_t written_total = 0;
+  while (written_total < length) {
+    DWORD written = 0;
+    if (!WriteFile(file, data + written_total,
+                   (DWORD)(length - written_total), &written, NULL) ||
+        written == 0) {
+      g_state_status = 2;
+      g_state_win32 = (int32_t)GetLastError();
+      if (g_state_win32 == 0) {
+        g_state_win32 = ERROR_WRITE_FAULT;
+      }
+      CloseHandle(file);
+      return g_state_status;
+    }
+    written_total += (int32_t)written;
+  }
+  CloseHandle(file);
+  return 0;
+}
+
+// Milliseconds since the Unix epoch: the stamp a usage record carries.
+MOONBIT_FFI_EXPORT
+int64_t moon_launcher_now_millis(void) {
+  FILETIME stamp;
+  GetSystemTimeAsFileTime(&stamp);
+  uint64_t ticks =
+      ((uint64_t)stamp.dwHighDateTime << 32) | (uint64_t)stamp.dwLowDateTime;
+  // Ticks are 100 ns since 1601-01-01; the Unix epoch is 134774 days later.
+  return (int64_t)(ticks / 10000ULL) - 11644473600000LL;
+}
+
+// Where temporary files go. The state-file tests need a directory they own, so
+// they never touch the launcher's real state path; no shipping code calls this.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_temp_directory(void) {
+  wchar_t buffer[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  DWORD length = GetTempPathW(MOON_LAUNCHER_PROGRAMS_PATH_MAX, buffer);
+  if (length == 0 || length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    return moonbit_make_bytes(0, 0);
+  }
+  return moon_launcher_bytes_from_wide(buffer);
+}
+
 #else
 
 #include <moonbit.h>
@@ -399,6 +589,44 @@ MOONBIT_FFI_EXPORT
 int32_t moon_launcher_programs_path_exists(moonbit_bytes_t path) {
   (void)path;
   return 0;
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_state_path(void) {
+  return moonbit_make_bytes(0, 0);
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_state_status(void) {
+  return MOON_LAUNCHER_PROGRAMS_UNSUPPORTED;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_state_win32_error(void) {
+  return 0;
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_state_read(moonbit_bytes_t path) {
+  (void)path;
+  return moonbit_make_bytes(0, 0);
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_state_write(moonbit_bytes_t path, moonbit_bytes_t text) {
+  (void)path;
+  (void)text;
+  return MOON_LAUNCHER_PROGRAMS_UNSUPPORTED;
+}
+
+MOONBIT_FFI_EXPORT
+int64_t moon_launcher_now_millis(void) {
+  return 0;
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_temp_directory(void) {
+  return moonbit_make_bytes(0, 0);
 }
 
 #endif
