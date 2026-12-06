@@ -31,7 +31,8 @@ pub(all) struct LauncherState {
   /// Members of the file this version does not interpret, kept verbatim so a
   /// field a later version owns (the file search's `search_roots`) survives a
   /// save. Rendering writes them back unchanged; a malformed file never reaches
-  /// this map, because parsing stops at its first error.
+  /// this map, because parsing stops at its first error. `search_roots` is read
+  /// out of here by the accessor of the same name instead of becoming a field.
   extra : Map[String, @json.Json]
 }
 
@@ -128,6 +129,40 @@ fn int_field(
         _ => Err("不是数字")
       }
   }
+}
+
+///|
+/// The extra roots a user configured for the **file search**: the
+/// `search_roots` member of the file, a JSON array of absolute directory paths.
+///
+/// The member is read through this accessor instead of becoming a known field on
+/// `LauncherState`, because that is what keeps the property `extra` exists for:
+/// a member this version does not interpret survives a save untouched. Parsing
+/// `search_roots` into a field would take it out of `extra`, so a file written by
+/// a later version - or edited by hand - would lose every part of the member this
+/// version cannot express (`state_test.mbt` pins that round trip).
+///
+/// A member that is not an array of strings yields no roots at all rather than a
+/// reason, the same way every other uninterpreted member is read: the file already
+/// loaded, and a bad hint costs a search root, not the state.
+pub fn LauncherState::search_roots(self : LauncherState) -> Array[String] {
+  let roots : Array[String] = []
+  match self.extra.get("search_roots") {
+    Some(@json.Json::Array(items)) =>
+      for item in items {
+        match item {
+          @json.Json::String(text) => {
+            let root = text.trim()
+            if !root.is_empty() {
+              roots.push(root.to_owned())
+            }
+          }
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  roots
 }
 
 ///|

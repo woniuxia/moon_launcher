@@ -32,18 +32,13 @@ pub(all) enum Screen {
   /// second field is the reason Enter cannot open the target, or `None` when it
   /// can - a local path that does not exist, as the injected probe reported it.
   PathDraft(@moon_launcher.PathDraft, String?)
+  /// File search: the hits and which one is highlighted. An empty payload has no
+  /// hits, so the list shows the hint row instead of an empty list. Rows are the
+  /// same shape a candidate has - the name, and the directory it sits in as the
+  /// secondary text.
+  FileMatches(@moon_launcher.FileSearch, Int32)
   /// Candidate rows, best first, with the highlight already inside the range.
   Candidates(Array[@moon_launcher.LauncherEntry], Int32)
-}
-
-///|
-/// How many rows the selection can point at.
-fn Screen::row_count(self : Screen) -> Int32 {
-  match self {
-    EmptyCatalog | NoMatches => 0
-    CalculationDraft(_) | Base64Draft(_) | PathDraft(_, _) => 1
-    Candidates(rows, _) => rows.length()
-  }
 }
 
 ///|
@@ -199,6 +194,38 @@ pub fn StateAccess::new(
 }
 
 ///|
+/// What a host needs to answer for a **file search**: where a search starts and
+/// what one directory holds.
+///
+/// This is the same capability gate as `PathAccess` and `StateAccess`: one record
+/// of host answers, injected optionally, and the file command that only exists
+/// while the record does. A host without a filesystem (`web_wasm`) injects
+/// nothing, so `f ` keeps filtering the catalog there instead of pretending to
+/// search a machine it cannot see.
+///
+/// The record does not own the traversal: `@moon_launcher.file_search` walks the
+/// tree and enforces both limits, and this record only answers one directory at a
+/// time.
+pub(all) struct FileAccess {
+  /// The directories a search starts from: the known folders this machine
+  /// resolved. The state file's `search_roots` are appended to these, so a root
+  /// this record never saw is still searched.
+  roots : Array[String]
+  /// Every item of one directory, or why that directory cannot be read. A
+  /// failure skips that root and is reported, never swallowed.
+  list_dir : (String) -> Result[Array[@moon_launcher.DirEntry], String]
+}
+
+///|
+/// Build the filesystem half of a file search.
+pub fn FileAccess::new(
+  roots~ : Array[String],
+  list_dir~ : (String) -> Result[Array[@moon_launcher.DirEntry], String],
+) -> FileAccess {
+  { roots, list_dir, }
+}
+
+///|
 /// The query commands, in the order they get to ask. Appending one entry here is
 /// the whole change a new prefix needs: the screen comes from its `accept`, Enter
 /// and a row click from the same command, and the filtered catalog stays the
@@ -208,14 +235,39 @@ pub fn StateAccess::new(
 /// answered with the capability to ask it. Without `path_access` the path draft
 /// does not exist, so nothing recognises a path shape and the query keeps
 /// filtering the catalog: the shipping behaviour of a host that cannot open
-/// local paths.
-fn query_commands(path_access : PathAccess?) -> Array[QueryCommand] {
+/// local paths. `file_access` is the same gate for `f `, and a host without it
+/// keeps filtering the catalog for that prefix too.
+fn query_commands(
+  path_access : PathAccess?,
+  file_access : FileAccess?,
+  state : @moon_launcher.LauncherState,
+) -> Array[QueryCommand] {
   let commands = [calculation_command(), base64_command()]
+  match file_access {
+    Some(access) =>
+      commands.push(file_command(search_roots(access, state), access.list_dir))
+    None => ()
+  }
   match path_access {
     Some(access) => commands.push(path_command(access))
     None => ()
   }
   commands
+}
+
+///|
+/// The roots one search starts from: the known folders the host resolved, then
+/// the extra ones the state file names. The traversal de-duplicates them, so a
+/// configured root that is also a known folder is walked once.
+fn search_roots(
+  access : FileAccess,
+  state : @moon_launcher.LauncherState,
+) -> Array[String] {
+  let roots = access.roots.copy()
+  for root in state.search_roots() {
+    roots.push(root)
+  }
+  roots
 }
 
 ///|
@@ -278,6 +330,91 @@ fn base64_command() -> QueryCommand {
         _ => None
       }
     },
+  }
+}
+
+///|
+/// The file command: a query starting with `f ` takes over and the hits come from
+/// one traversal of the search roots, cached for this roots-and-payload pair.
+/// Enter opens the highlighted hit through the same `open_target` a candidate
+/// uses; a click selects the row it landed on, exactly like a candidate click.
+///
+/// The cache lives in this closure, not on the model: it is a memo of the last
+/// walk, it belongs to this process alone, and a model copy shares it because a
+/// copy only copies the reference.
+fn file_command(
+  roots : Array[String],
+  list_dir : (String) -> Result[Array[@moon_launcher.DirEntry], String],
+) -> QueryCommand {
+  let cache = @moon_launcher.FileSearchCache::new()
+  {
+    accept: fn(query, _pasted) {
+      match @moon_launcher.file_search_payload(query) {
+        None => None
+        Some(payload) =>
+          Some(
+            FileMatches(
+              @moon_launcher.file_search_cached(
+                cache,
+                roots,
+                payload,
+                list_dir~,
+              ),
+              0,
+            ),
+          )
+      }
+    },
+    confirm: fn(model) {
+      match model.screen {
+        FileMatches(search, selected) =>
+          Some(confirm_file_search(model, search, selected))
+        _ => None
+      }
+    },
+    choose: fn(model, index) {
+      match model.screen {
+        FileMatches(search, _) => Some(select_file_hit(model, search, index))
+        _ => None
+      }
+    },
+  }
+}
+
+///|
+/// Enter on a highlighted hit hands its path to the shell. No hit is highlighted
+/// for an empty payload, so the hint row does nothing. Nothing is written to the
+/// **usage record**: a file is not a catalog row, the same rule a **path draft**
+/// follows.
+fn confirm_file_search(
+  model : Model,
+  search : @moon_launcher.FileSearch,
+  selected : Int32,
+) -> Model {
+  if selected < 0 || selected >= search.hits.length() {
+    return model
+  }
+  let hit = search.hits[selected]
+  open_in_shell(model, hit.path, hit.name)
+}
+
+///|
+/// Move the highlight to a clicked hit, bumping the row epoch so focus returns to
+/// the query field - what a candidate click does.
+fn select_file_hit(
+  model : Model,
+  search : @moon_launcher.FileSearch,
+  index : Int32,
+) -> Model {
+  if index < 0 || index >= search.hits.length() {
+    return model
+  }
+  let hit = search.hits[index]
+  {
+    ..model,
+    screen: FileMatches(search, index),
+    status: "已选择 \{hit.name} · \{hit.path}",
+    row_epoch: model.row_epoch + 1,
   }
 }
 
@@ -418,12 +555,16 @@ pub fn Model::new(
   /// cannot answer them. `None` means the path command is not registered: no
   /// query is recognised as a path and the catalog filter keeps the query.
   path_access~ : PathAccess? = None,
+  /// The filesystem questions a **file search** needs, or `None` when the host
+  /// cannot answer them. `None` means the file command is not registered: `f `
+  /// keeps filtering the catalog, and no directory is ever walked.
+  file_access~ : FileAccess? = None,
   /// The state file and the clock, or `None` when the host keeps nothing between
   /// runs. `None` leaves the catalog in its own order and registers no aliases.
   state_access~ : StateAccess? = None,
 ) -> Model {
   let (state, state_note) = load_state(state_access)
-  let commands = query_commands(path_access)
+  let commands = query_commands(path_access, file_access, state)
   {
     entries,
     query: "",
@@ -501,7 +642,35 @@ fn Model::with_screen(self : Model, desired : Int32) -> Model {
     self.pasted,
     self.state,
   )
-  { ..self, screen, }
+  { ..self, screen: screen.selection_at(desired), }
+}
+
+///|
+/// `screen` with its highlight at `desired`, clamped into what the screen holds.
+///
+/// The catalog screen already clamps inside `candidate_screen`; a **file search**
+/// builds its rows in its own command, so this is where its highlight follows a
+/// rebuild - after an open, for instance, when the rebuilt screen starts at row
+/// zero again.
+fn Screen::selection_at(self : Screen, desired : Int32) -> Screen {
+  match self {
+    FileMatches(search, _) => {
+      let count = search.hits.length()
+      let at = if desired < 0 {
+        0
+      } else if desired >= count {
+        if count == 0 {
+          0
+        } else {
+          count - 1
+        }
+      } else {
+        desired
+      }
+      FileMatches(search, at)
+    }
+    _ => self
+  }
 }
 
 ///|
@@ -654,6 +823,7 @@ fn record_open(model : Model, target : String) -> (Model, String) {
 fn current_selection(model : Model) -> Int32 {
   match model.screen {
     Candidates(_, selected) => if selected < 0 { 0 } else { selected }
+    FileMatches(_, selected) => if selected < 0 { 0 } else { selected }
     _ => 0
   }
 }
@@ -827,6 +997,14 @@ fn step_selection(model : Model, delta : Int32) -> Model {
     Candidates(rows, selected) => {
       let next = @moon_launcher.move_selection(rows.length(), selected, delta)
       { ..model, screen: Candidates(rows, next), status: "", }
+    }
+    FileMatches(search, selected) => {
+      let next = @moon_launcher.move_selection(
+        search.hits.length(),
+        selected,
+        delta,
+      )
+      { ..model, screen: FileMatches(search, next), status: "", }
     }
     _ => { ..model, status: "", }
   }
@@ -1091,6 +1269,33 @@ fn base64_draft_panel(
 }
 
 ///|
+/// The caption a **file search** shows while its payload is still empty: the
+/// `f ` prefix on its own has nothing to search for, and an empty list would read
+/// as "nothing found" - the same reason the base64 draft shows a waiting line.
+const FILE_SEARCH_WAITING : String = "输入要搜索的文件名，结果限前 50 条"
+
+///|
+/// The line a file search adds when a limit cut it short.
+const FILE_SEARCH_TRUNCATED : String = "结果已截断，可再输入几个字缩小范围"
+
+///|
+/// A caption row under a file search's hits: a skipped root or the truncation
+/// notice. It is not a candidate, so it carries no index and no click.
+fn file_note_row(label : String, width~ : Double) -> @moui.View[Msg] {
+  padding_edges(
+    text(
+      label,
+      role=@style.TextRole::Caption,
+      width~,
+      height=ROW_HEIGHT,
+      ellipsis=true,
+    ),
+    left=ROW_PADDING,
+    right=ROW_PADDING,
+  )
+}
+
+///|
 /// The candidate rows, or the calculation draft row: what the launcher shows
 /// under the query field when the query is not a base64 conversion.
 fn candidate_list(
@@ -1165,10 +1370,44 @@ fn candidate_list(
         )
       }
     EmptyCatalog | NoMatches | Base64Draft(_) => ()
+    FileMatches(search, selected) => {
+      // The same row shape a candidate has: the name, and the directory it sits
+      // in as the secondary text. The mark comes from the rank the search kept
+      // the row by, so it can only land on a row that is on screen.
+      for index, hit in search.hits {
+        items.push(
+          candidate_row(
+            hit.name,
+            target=hit.directory,
+            name_bands=@moon_launcher.file_hit_ranges(hit.name, search.payload),
+            target_bands=[],
+            index~,
+            selected=selected == index,
+            epoch=model.row_epoch,
+            width~,
+            height=ROW_HEIGHT,
+          ),
+        )
+      }
+      // What the traversal could not deliver is a row of its own, so a search
+      // that hit a limit or skipped a root never looks like a complete answer.
+      if search.truncated {
+        items.push(file_note_row(FILE_SEARCH_TRUNCATED, width~))
+      }
+      for note in search.notes {
+        items.push(file_note_row(note, width~))
+      }
+    }
   }
-  if screen.row_count() == 0 {
+  if items.is_empty() {
     let empty = match screen {
       EmptyCatalog => "没有读到本机的程序或系统项"
+      FileMatches(search, _) =>
+        if search.payload.is_empty() {
+          FILE_SEARCH_WAITING
+        } else {
+          "没有匹配的文件"
+        }
       _ => "没有匹配的候选项"
     }
     center(text(empty, role=@style.TextRole::Caption), width~, height~)
@@ -1235,6 +1474,7 @@ pub fn program(
   dismiss~ : () -> Unit = fn() { () },
   status~ : String = "",
   path_access~ : PathAccess? = None,
+  file_access~ : FileAccess? = None,
   state_access~ : StateAccess? = None,
 ) -> @moui.Program[Model, Msg] {
   @moui.Program::new(
@@ -1249,6 +1489,7 @@ pub fn program(
           dismiss~,
           status~,
           path_access~,
+          file_access~,
           state_access~,
         ),
         @moui.Effect::none(),

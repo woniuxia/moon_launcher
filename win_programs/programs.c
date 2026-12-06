@@ -1,15 +1,24 @@
-// Installed-program catalog for the launcher.
+// Installed-program catalog for the launcher, plus the three questions the rest
+// of the launcher asks about this machine.
 //
-// MoUI 0.10.7 exposes no filesystem, registry or process API, so this stub is
-// the launcher's only view of what is on the machine: it walks the two Start
-// Menu folders, adds the `App Paths` registry entries, and packs the result as
-// UTF-8 `name<TAB>target` lines. The MoonBit side parses, de-duplicates and
-// ranks that text, so nothing here needs to know about launcher concepts.
+// This stub is the launcher's only view of what is on the machine: it walks the
+// two Start Menu folders, adds the `App Paths` registry entries, and packs the
+// result as UTF-8 `name<TAB>target` lines. The MoonBit side parses, de-duplicates
+// and ranks that text, so nothing here needs to know about launcher concepts.
+// MoUI 0.10.7 does expose `FileServices`, but its directory read is one answer per
+// call with no attributes and no way to report a skipped item, so the launcher
+// keeps its own Win32 read here, beside the catalog walk that already recursed
+// with `FindFirstFileW`.
 //
 // The two questions a path draft asks before opening a local path are here for
 // the same reason: whether a path exists (`GetFileAttributesW`) and where `~`
 // points (`USERPROFILE`). Both are one call, and both answers are plain data the
 // MoonBit side judges.
+//
+// The file search asks two more: which known folders it starts from
+// (`SHGetKnownFolderPath`) and what one directory holds (`FindFirstFileW`). The
+// walking itself, its ranks and its two limits live in the root package; this
+// stub answers one directory at a time and never decides what is a hit.
 //
 // The launcher's own state file is here too: where `%APPDATA%\MoonLauncher` is
 // (`SHGetKnownFolderPath`, the directory created on the way), reading a file and
@@ -370,6 +379,130 @@ int32_t moon_launcher_programs_path_exists(moonbit_bytes_t path) {
   return 1;
 }
 
+// The file search's two questions: which known folders a search starts from and
+// what one directory holds. `g_list_status` is this stub's own small code space
+// (0 ok, 2 failure), `g_list_win32` the Win32 error behind it.
+static int32_t g_list_status = 0;
+static int32_t g_list_win32 = 0;
+
+// One known folder per line. A folder this machine does not resolve is left out
+// instead of being guessed: the MoonBit side searches the ones it was given and
+// the user can add the rest through the state file's `search_roots`.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_search_roots(void) {
+  moon_launcher_buffer buffer;
+  memset(&buffer, 0, sizeof(buffer));
+  const KNOWNFOLDERID *folders[3] = { &FOLDERID_Desktop, &FOLDERID_Downloads,
+                                      &FOLDERID_Documents };
+  for (size_t index = 0; index < 3; index += 1) {
+    wchar_t *folder = NULL;
+    if (SHGetKnownFolderPath(folders[index], 0, NULL, &folder) != S_OK ||
+        folder == NULL) {
+      if (folder != NULL) {
+        CoTaskMemFree(folder);
+      }
+      continue;
+    }
+    moon_launcher_buffer_append_wide(&buffer, folder);
+    moon_launcher_buffer_append(&buffer, "\n", 1);
+    CoTaskMemFree(folder);
+  }
+  moonbit_bytes_t bytes = moonbit_make_bytes((int32_t)buffer.length, 0);
+  if (bytes != NULL && buffer.length > 0) {
+    memcpy(bytes, buffer.data, buffer.length);
+  }
+  free(buffer.data);
+  return bytes;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_list_status(void) {
+  return g_list_status;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_list_win32_error(void) {
+  return g_list_win32;
+}
+
+// One directory, as `D<TAB>name` for a directory and `F<TAB>name` for anything
+// else, one item per line. `.` and `..` are dropped here: the traversal above
+// never wants to walk back up, and a host that had to filter them would repeat
+// the same rule everywhere.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_list_directory(moonbit_bytes_t path) {
+  g_list_status = 0;
+  g_list_win32 = 0;
+  wchar_t *wide = moon_launcher_programs_wide_from_bytes(path);
+  if (wide == NULL) {
+    g_list_status = 2;
+    g_list_win32 = ERROR_INVALID_PARAMETER;
+    return moonbit_make_bytes(0, 0);
+  }
+  // A directory that is not there has to be told apart from one that is empty:
+  // `dir\*` fails with ERROR_FILE_NOT_FOUND in both cases, so the attributes are
+  // the only answer.
+  DWORD attributes = GetFileAttributesW(wide);
+  if (attributes == INVALID_FILE_ATTRIBUTES) {
+    g_list_status = 2;
+    g_list_win32 = (int32_t)GetLastError();
+    free(wide);
+    return moonbit_make_bytes(0, 0);
+  }
+  if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+    g_list_status = 2;
+    g_list_win32 = ERROR_DIRECTORY;
+    free(wide);
+    return moonbit_make_bytes(0, 0);
+  }
+  wchar_t pattern[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  size_t wide_length = wcslen(wide);
+  int trailing = wide_length > 0 && (wide[wide_length - 1] == L'\\' ||
+                                     wide[wide_length - 1] == L'/');
+  int pattern_length = _snwprintf(pattern, MOON_LAUNCHER_PROGRAMS_PATH_MAX,
+                                  trailing ? L"%ls*" : L"%ls\\*", wide);
+  free(wide);
+  if (pattern_length <= 0 ||
+      pattern_length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    g_list_status = 2;
+    g_list_win32 = ERROR_BUFFER_OVERFLOW;
+    return moonbit_make_bytes(0, 0);
+  }
+  moon_launcher_buffer buffer;
+  memset(&buffer, 0, sizeof(buffer));
+  WIN32_FIND_DATAW found;
+  HANDLE search = FindFirstFileW(pattern, &found);
+  if (search == INVALID_HANDLE_VALUE) {
+    DWORD error = GetLastError();
+    // An empty directory answers this way; anything else is a directory the
+    // search has to skip, with its reason.
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_NO_MORE_FILES) {
+      g_list_status = 2;
+      g_list_win32 = (int32_t)error;
+      return moonbit_make_bytes(0, 0);
+    }
+  } else {
+    do {
+      if (wcscmp(found.cFileName, L".") == 0 ||
+          wcscmp(found.cFileName, L"..") == 0) {
+        continue;
+      }
+      int is_directory =
+          (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+      moon_launcher_buffer_append(&buffer, is_directory ? "D\t" : "F\t", 2);
+      moon_launcher_buffer_append_wide(&buffer, found.cFileName);
+      moon_launcher_buffer_append(&buffer, "\n", 1);
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+  }
+  moonbit_bytes_t bytes = moonbit_make_bytes((int32_t)buffer.length, 0);
+  if (bytes != NULL && buffer.length > 0) {
+    memcpy(bytes, buffer.data, buffer.length);
+  }
+  free(buffer.data);
+  return bytes;
+}
+
 // The state file's two last-error cells. `g_state_status` is the stub's own
 // small code space (0 ok, 1 no such file, 2 failure, and the unsupported code on
 // the other branch), `g_state_win32` whatever `GetLastError` said behind it.
@@ -554,6 +687,33 @@ moonbit_bytes_t moon_launcher_temp_directory(void) {
   return moon_launcher_bytes_from_wide(buffer);
 }
 
+// A directory of its own under the temporary directory, created and returned.
+// The file-search tests need a tree nothing else writes to; no shipping code
+// calls this, and the name is the caller's, so two runs never share one.
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_temp_subdirectory(moonbit_bytes_t name) {
+  wchar_t base[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  DWORD length = GetTempPathW(MOON_LAUNCHER_PROGRAMS_PATH_MAX, base);
+  if (length == 0 || length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    return moonbit_make_bytes(0, 0);
+  }
+  wchar_t *wide_name = moon_launcher_programs_wide_from_bytes(name);
+  if (wide_name == NULL) {
+    return moonbit_make_bytes(0, 0);
+  }
+  wchar_t path[MOON_LAUNCHER_PROGRAMS_PATH_MAX];
+  int path_length = _snwprintf(path, MOON_LAUNCHER_PROGRAMS_PATH_MAX, L"%ls%ls",
+                               base, wide_name);
+  free(wide_name);
+  if (path_length <= 0 || path_length >= MOON_LAUNCHER_PROGRAMS_PATH_MAX) {
+    return moonbit_make_bytes(0, 0);
+  }
+  if (!CreateDirectoryW(path, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
+    return moonbit_make_bytes(0, 0);
+  }
+  return moon_launcher_bytes_from_wide(path);
+}
+
 #else
 
 #include <moonbit.h>
@@ -592,6 +752,27 @@ int32_t moon_launcher_programs_path_exists(moonbit_bytes_t path) {
 }
 
 MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_search_roots(void) {
+  return moonbit_make_bytes(0, 0);
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_list_status(void) {
+  return MOON_LAUNCHER_PROGRAMS_UNSUPPORTED;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moon_launcher_list_win32_error(void) {
+  return 0;
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_list_directory(moonbit_bytes_t path) {
+  (void)path;
+  return moonbit_make_bytes(0, 0);
+}
+
+MOONBIT_FFI_EXPORT
 moonbit_bytes_t moon_launcher_state_path(void) {
   return moonbit_make_bytes(0, 0);
 }
@@ -626,6 +807,12 @@ int64_t moon_launcher_now_millis(void) {
 
 MOONBIT_FFI_EXPORT
 moonbit_bytes_t moon_launcher_temp_directory(void) {
+  return moonbit_make_bytes(0, 0);
+}
+
+MOONBIT_FFI_EXPORT
+moonbit_bytes_t moon_launcher_temp_subdirectory(moonbit_bytes_t name) {
+  (void)name;
   return moonbit_make_bytes(0, 0);
 }
 

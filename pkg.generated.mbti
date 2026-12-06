@@ -6,6 +6,20 @@ import {
 }
 
 // Values
+pub const FILE_SEARCH_NODE_LIMIT : Int32 = 20_000
+
+pub const FILE_SEARCH_PREFIX : String = "f "
+
+pub const FILE_SEARCH_RESULT_LIMIT : Int32 = 50
+
+pub fn file_hit_ranges(String, String) -> Array[CharRange]
+
+pub fn file_search(Array[String], String, list_dir~ : (String) -> Result[Array[DirEntry], String]) -> FileSearch
+
+pub fn file_search_cached(FileSearchCache, Array[String], String, list_dir~ : (String) -> Result[Array[DirEntry], String]) -> FileSearch
+
+pub fn file_search_payload(String) -> String?
+
 pub fn filter_entries(Array[LauncherEntry], String, usage? : Map[String, UsageRecord], aliases? : Map[String, String]) -> Array[LauncherEntry]
 
 pub fn match_highlight(LauncherEntry, String) -> MatchHighlight?
@@ -30,6 +44,31 @@ pub(all) struct CharRange {
   end : Int32
 }
 
+pub(all) struct DirEntry {
+  name : String
+  is_dir : Bool
+}
+pub fn DirEntry::new(name~ : String, is_dir~ : Bool) -> Self
+
+pub(all) struct FileHit {
+  name : String
+  path : String
+  directory : String
+}
+
+pub(all) struct FileSearch {
+  payload : String
+  hits : Array[FileHit]
+  truncated : Bool
+  notes : Array[String]
+}
+
+pub(all) struct FileSearchCache {
+  mut key : String
+  mut last : FileSearch?
+}
+pub fn FileSearchCache::new() -> Self
+
 pub(all) struct LauncherEntry {
   name : String
   target : String
@@ -43,6 +82,7 @@ pub(all) struct LauncherState {
 }
 pub fn LauncherState::new() -> Self
 pub fn LauncherState::record_open(Self, String, Int64) -> Self
+pub fn LauncherState::search_roots(Self) -> Array[String]
 
 pub(all) struct MatchHighlight {
   in_name : Bool

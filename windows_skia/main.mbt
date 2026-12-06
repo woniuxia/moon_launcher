@@ -56,6 +56,15 @@ fn main {
     @programs.path_exists(path)
   })
   let dismiss = fn() { ignore(@hotkey.hide_window()) }
+  // The file search asks two questions - where a search starts and what one
+  // directory holds - and both answers come from the same Win32 stub. Injecting
+  // them is what registers the `f ` command; a host without them keeps filtering
+  // the catalog for that prefix.
+  let file_access = @app.FileAccess::new(roots=@programs.search_roots(), list_dir=fn(
+    path,
+  ) {
+    @programs.list_directory(path)
+  })
   // The state file and the clock are injected together: without them the
   // launcher keeps no aliases and no usage records, and an empty query lists the
   // whole catalog in name order. The backup of a replaced file and the shape of
@@ -75,6 +84,7 @@ fn main {
       dismiss~,
       status=notice,
       path_access=Some(path_access),
+      file_access=Some(file_access),
       state_access=Some(state_access),
     ),
     width=window.width,
