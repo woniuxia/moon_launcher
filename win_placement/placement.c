@@ -14,7 +14,8 @@
 // is not Win32 -- which monitor, the work area, the arithmetic, the wording of
 // a failure -- lives in placement.mbt so it stays testable.
 //
-// Keep the MOON_LAUNCHER_PLACEMENT_* codes in sync with placement.mbt.
+// Keep the MOON_LAUNCHER_PLACEMENT_* codes in sync with the Placement arms in
+// win_platform/error.mbt.
 
 #ifdef _WIN32
 

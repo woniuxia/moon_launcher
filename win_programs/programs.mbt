@@ -34,7 +34,8 @@ pub fn scan_catalog() -> CatalogScan {
   let scanned = @utf8.decode_lossy(bytes[:], ignore_bom=false)
   let text = scanned + @win_platform.system_rows()
   if scanned.is_empty() && error != 0 {
-    { text, error: Some(@win_platform.describe_win32_error(error)), }
+    let failure = @win_platform.Catalog(error)
+    { text, error: Some(failure.describe()), }
   } else {
     { text, error: None, }
   }
@@ -47,6 +48,7 @@ pub fn open_target(target : String) -> Result[Unit, String] {
   if code == 0 {
     Ok(())
   } else {
-    Err(@win_platform.describe_win32_error(code))
+    let failure = @win_platform.Catalog(code)
+    Err(failure.describe())
   }
 }

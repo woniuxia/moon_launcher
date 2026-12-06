@@ -12,7 +12,8 @@
 // it cannot become a return value. Install-time failures do come back to
 // MoonBit and are printed by the caller.
 //
-// Keep the MOON_LAUNCHER_HOTKEY_* codes in sync with hotkey.mbt.
+// Keep the MOON_LAUNCHER_HOTKEY_* codes in sync with the Hotkey arms in
+// win_platform/error.mbt.
 
 #ifdef _WIN32
 

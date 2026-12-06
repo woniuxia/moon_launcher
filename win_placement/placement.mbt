@@ -41,11 +41,10 @@ pub fn center_on_create(
   if status == 0 {
     Ok(())
   } else {
-    Err(
-      @win_platform.describe_placement_failure(
-        status,
-        moon_launcher_placement_last_win32_error(),
-      ),
+    let error = @win_platform.Placement(
+      status,
+      moon_launcher_placement_last_win32_error(),
     )
+    Err(error.describe())
   }
 }

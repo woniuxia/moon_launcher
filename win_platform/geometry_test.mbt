@@ -89,27 +89,3 @@ test "centered_position 窗口比工作区大时贴住左上角" {
     (10, 20),
   )
 }
-
-///|
-test "describe_placement_failure 带出 Win32 错误码" {
-  assert_eq(
-    @win_platform.describe_placement_failure(3, 5),
-    "无法安装窗口居中钩子（Win32 错误码 5）",
-  )
-}
-
-///|
-test "describe_placement_failure 无 Win32 错误码时不追加后缀" {
-  assert_eq(
-    @win_platform.describe_placement_failure(4, 0),
-    "窗口尺寸无效",
-  )
-}
-
-///|
-test "describe_placement_failure 保留未知状态码" {
-  assert_eq(
-    @win_platform.describe_placement_failure(99, 0),
-    "未知的窗口居中状态码 99",
-  )
-}

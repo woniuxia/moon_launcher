@@ -28,12 +28,11 @@ pub fn install_hotkey(title~ : String) -> Result[Unit, String] {
   if status == 0 {
     Ok(())
   } else {
-    Err(
-      @win_platform.describe_install_failure(
-        status,
-        moon_launcher_hotkey_last_win32_error(),
-      ),
+    let error = @win_platform.Hotkey(
+      status,
+      moon_launcher_hotkey_last_win32_error(),
     )
+    Err(error.describe())
   }
 }
 

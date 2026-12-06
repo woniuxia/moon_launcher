@@ -10,7 +10,7 @@
 // error code whenever it is 32 or below, which the caller turns into a reason
 // the status line can show.
 //
-// Keep the hard failures in sync with programs.mbt.
+// Keep the hard failures in sync with the Catalog arms in win_platform/error.mbt.
 
 #ifdef _WIN32
 
@@ -312,6 +312,11 @@ int32_t moon_launcher_programs_open(moonbit_bytes_t target) {
 #include <moonbit.h>
 #include <stdint.h>
 
+// There is no Start Menu and no shell here. Report the code that
+// win_platform/error.mbt turns into "当前平台不支持本机程序", instead of an
+// arbitrary Win32 number the caller cannot explain.
+#define MOON_LAUNCHER_PROGRAMS_UNSUPPORTED 1633
+
 MOONBIT_FFI_EXPORT
 moonbit_bytes_t moon_launcher_programs_scan(void) {
   return moonbit_make_bytes(0, 0);
@@ -319,13 +324,13 @@ moonbit_bytes_t moon_launcher_programs_scan(void) {
 
 MOONBIT_FFI_EXPORT
 int32_t moon_launcher_programs_last_error(void) {
-  return 1;
+  return MOON_LAUNCHER_PROGRAMS_UNSUPPORTED;
 }
 
 MOONBIT_FFI_EXPORT
 int32_t moon_launcher_programs_open(moonbit_bytes_t target) {
   (void)target;
-  return (int32_t)1;
+  return MOON_LAUNCHER_PROGRAMS_UNSUPPORTED;
 }
 
 #endif
