@@ -33,38 +33,68 @@ fn Screen::row_count(self : Screen) -> Int32 {
 }
 
 ///|
+/// One query command: a rule that takes over a query, plus what Enter and a row
+/// click mean on the screen it took over. The launcher asks the commands in
+/// order (`query_commands`); the first one to accept the query decides the
+/// screen, and the same command owns Enter and the click on that screen. A new
+/// prefix is therefore one entry in that array: `resolve_screen`, `update`,
+/// `view` and `key_commands` read the registry instead of naming each mode.
+priv struct QueryCommand {
+  /// The screen this command puts up for the query, or `None` to let the next
+  /// command ask. `pasted` is the clipboard text a draft may be seeded with.
+  accept : (String, String?) -> Screen?
+  /// Enter on this command's screen, or `None` when the screen belongs to
+  /// someone else — the catalog included, which the launcher handles itself.
+  confirm : (Model) -> Model?
+  /// A row click on this command's screen, or `None` when the screen belongs to
+  /// someone else. A one-row draft answers a click exactly like Enter.
+  choose : (Model, Int32) -> Model?
+}
+
+///|
 /// Rows for a query, with the highlight clamped into them: the one place that
-/// turns the catalog and the query into what the launcher shows. A new query
-/// starts over at the first row, so the highlight never carries over to a row
-/// with a different meaning.
+/// turns the catalog and the query into what the launcher shows. The query
+/// commands ask in order and the first one to accept the query decides the
+/// screen; when none does, the catalog is filtered. A new query starts over at
+/// the first row, so the highlight never carries over to a row with a different
+/// meaning.
 fn resolve_screen(
+  commands : Array[QueryCommand],
   entries : Array[@moon_launcher.LauncherEntry],
   query : String,
   desired : Int32,
   pasted : String?,
 ) -> Screen {
-  match @calc.calculation_draft(query) {
-    Some(draft) => CalculationDraft(draft)
-    None =>
-      match @b64.base64_draft(query) {
-        Some(draft) => Base64Draft(seed_base64_draft(draft, pasted))
-        None => {
-          let candidates = @moon_launcher.filter_entries(entries, query)
-          if candidates.is_empty() {
-            if entries.is_empty() {
-              EmptyCatalog
-            } else {
-              NoMatches
-            }
-          } else if desired < 0 {
-            Candidates(candidates, 0)
-          } else if desired >= candidates.length() {
-            Candidates(candidates, candidates.length() - 1)
-          } else {
-            Candidates(candidates, desired)
-          }
-        }
-      }
+  for command in commands {
+    match (command.accept)(query, pasted) {
+      Some(screen) => return screen
+      None => ()
+    }
+  }
+  candidate_screen(entries, query, desired)
+}
+
+///|
+/// The fallback screen no query command claimed: matching candidates, with the
+/// highlight clamped into them.
+fn candidate_screen(
+  entries : Array[@moon_launcher.LauncherEntry],
+  query : String,
+  desired : Int32,
+) -> Screen {
+  let candidates = @moon_launcher.filter_entries(entries, query)
+  if candidates.is_empty() {
+    if entries.is_empty() {
+      EmptyCatalog
+    } else {
+      NoMatches
+    }
+  } else if desired < 0 {
+    Candidates(candidates, 0)
+  } else if desired >= candidates.length() {
+    Candidates(candidates, candidates.length() - 1)
+  } else {
+    Candidates(candidates, desired)
   }
 }
 
@@ -82,6 +112,78 @@ fn seed_base64_draft(
   match pasted {
     Some(text) => @b64.Base64Draft::from_payload(text)
     None => draft
+  }
+}
+
+///|
+/// The query commands, in the order they get to ask. Appending one entry here is
+/// the whole change a new prefix needs: the screen comes from its `accept`, Enter
+/// and a row click from the same command, and the filtered catalog stays the
+/// fallback.
+fn query_commands() -> Array[QueryCommand] {
+  [calculation_command(), base64_command()]
+}
+
+///|
+/// The calculation command: a leading `=` always takes over, Enter copies a
+/// valid result, and a click on the single row does the same while bumping the
+/// row epoch so focus returns to the query field.
+fn calculation_command() -> QueryCommand {
+  {
+    accept: fn(query, _pasted) {
+      match @calc.calculation_draft(query) {
+        Some(draft) => Some(CalculationDraft(draft))
+        None => None
+      }
+    },
+    confirm: fn(model) {
+      match model.screen {
+        CalculationDraft(draft) => Some(confirm_calculation_draft(model, draft))
+        _ => None
+      }
+    },
+    choose: fn(model, index) {
+      match model.screen {
+        CalculationDraft(draft) =>
+          if index == 0 {
+            Some({
+              ..confirm_calculation_draft(model, draft),
+              row_epoch: model.row_epoch + 1,
+            })
+          } else {
+            Some(model)
+          }
+        _ => None
+      }
+    },
+  }
+}
+
+///|
+/// The base64 command: a leading `b64 ` takes over, Enter copies the converted
+/// text, and the draft has no row for a click to land on, so a click does
+/// nothing.
+fn base64_command() -> QueryCommand {
+  {
+    accept: fn(query, pasted) {
+      match @b64.base64_draft(query) {
+        Some(draft) => Some(Base64Draft(seed_base64_draft(draft, pasted)))
+        None => None
+      }
+    },
+    confirm: fn(model) {
+      match model.screen {
+        Base64Draft(draft) => Some(confirm_base64_draft(model, draft))
+        _ => None
+      }
+    },
+    choose: fn(model, _index) {
+      match model.screen {
+        // The base64 draft has no row to click; Enter is the copy path.
+        Base64Draft(_) => Some(model)
+        _ => None
+      }
+    },
   }
 }
 
@@ -118,6 +220,10 @@ pub struct Model {
   /// Injected by the host entry: hides the launcher window after a successful
   /// open. MoUI 0.10.7 has no window visibility API.
   dismiss : () -> Unit
+  /// The query commands this model asks, in the order they get to ask. Held on
+  /// the model so one value carries the dispatch order, and so a test can add a
+  /// command without editing `update`.
+  priv commands : Array[QueryCommand]
 }
 
 ///|
@@ -148,10 +254,11 @@ pub fn Model::new(
   dismiss~ : () -> Unit = fn() { () },
   status~ : String = "",
 ) -> Model {
+  let commands = query_commands()
   {
     entries,
     query: "",
-    screen: resolve_screen(entries, "", 0, None),
+    screen: resolve_screen(commands, entries, "", 0, None),
     status,
     window,
     row_epoch: 0,
@@ -160,6 +267,7 @@ pub fn Model::new(
     pasted: None,
     open_target,
     dismiss,
+    commands,
   }
 }
 
@@ -167,7 +275,13 @@ pub fn Model::new(
 /// Re-resolve the screen for this model's current query, moving the highlight
 /// to `desired` when the rows allow it.
 fn Model::with_screen(self : Model, desired : Int32) -> Model {
-  let screen = resolve_screen(self.entries, self.query, desired, self.pasted)
+  let screen = resolve_screen(
+    self.commands,
+    self.entries,
+    self.query,
+    desired,
+    self.pasted,
+  )
   { ..self, screen, }
 }
 
@@ -196,10 +310,9 @@ pub fn update(model : Model, msg : Msg) -> Model {
     Next => step_selection(model, 1)
     Previous => step_selection(model, -1)
     Confirm =>
-      match model.screen {
-        CalculationDraft(draft) => confirm_calculation_draft(model, draft)
-        Base64Draft(draft) => confirm_base64_draft(model, draft)
-        _ =>
+      match confirm_screen(model) {
+        Some(next) => next
+        None =>
           match selected_entry(model) {
             Some(entry) => open_entry(model, entry)
             None => model
@@ -231,32 +344,37 @@ pub fn update(model : Model, msg : Msg) -> Model {
         _ => model
       }
     Choose(index) =>
-      match model.screen {
-        // The base64 draft has no row to click; Enter is the copy path.
-        Base64Draft(_) => model
-        CalculationDraft(draft) =>
-          if index == 0 {
-            {
-              ..confirm_calculation_draft(model, draft),
-              row_epoch: model.row_epoch + 1,
-            }
-          } else {
-            model
-          }
-        Candidates(rows, _) =>
-          if index < 0 || index >= rows.length() {
-            model
-          } else {
-            {
-              ..model,
-              screen: Candidates(rows, index),
-              status: selected_label(rows[index]),
-              row_epoch: model.row_epoch + 1,
-            }
-          }
-        _ => model
+      match choose_screen(model, index) {
+        Some(next) => next
+        None => select_candidate(model, index)
       }
   }
+}
+
+///|
+/// The command that owns Enter on this screen, or `None` when the screen belongs
+/// to the catalog: then Enter opens the highlighted candidate.
+fn confirm_screen(model : Model) -> Model? {
+  for command in model.commands {
+    match (command.confirm)(model) {
+      Some(next) => return Some(next)
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+/// The command that owns a row click on this screen, or `None` when the screen
+/// belongs to the catalog: then the click only moves the highlight.
+fn choose_screen(model : Model, index : Int32) -> Model? {
+  for command in model.commands {
+    match (command.choose)(model, index) {
+      Some(next) => return Some(next)
+      None => ()
+    }
+  }
+  None
 }
 
 ///|
@@ -274,6 +392,23 @@ fn open_entry(model : Model, entry : @moon_launcher.LauncherEntry) -> Model {
 }
 
 ///|
+/// Write a draft's text to the clipboard and report the outcome. A rejected
+/// write keeps the text readable on screen next to the reason. Each mode names
+/// what it copied in its own words, so both labels come from the caller.
+fn copy_to_clipboard(
+  model : Model,
+  text~ : String,
+  copied~ : String,
+  failed~ : String,
+) -> Model {
+  if (model.clipboard_write)(text) {
+    { ..model, status: "已复制 \{copied}", }
+  } else {
+    { ..model, status: "复制失败 · \{failed}", }
+  }
+}
+
+///|
 /// Enter or click on the calculation row copies a valid result. An unfinished
 /// or invalid expression stays on screen and does nothing.
 fn confirm_calculation_draft(
@@ -283,11 +418,12 @@ fn confirm_calculation_draft(
   match draft.outcome {
     @calc.Value(value) => {
       let result = @calc.format_calculation(value)
-      if (model.clipboard_write)(result) {
-        { ..model, status: "已复制 \{result}", }
-      } else {
-        { ..model, status: "复制失败 · 结果 \{result}", }
-      }
+      copy_to_clipboard(
+        model,
+        text=result,
+        copied=result,
+        failed="结果 \{result}",
+      )
     }
     _ => model
   }
@@ -301,11 +437,12 @@ fn confirm_base64_draft(model : Model, draft : @b64.Base64Draft) -> Model {
   match draft.outcome {
     @b64.Converted(_, converted) => {
       let size = converted.char_length()
-      if (model.clipboard_write)(converted) {
-        { ..model, status: "已复制 \{size} 字符", }
-      } else {
-        { ..model, status: "复制失败 · \{size} 字符", }
-      }
+      copy_to_clipboard(
+        model,
+        text=converted,
+        copied="\{size} 字符",
+        failed="\{size} 字符",
+      )
     }
     @b64.Waiting | @b64.Failed(_, _) => model
   }
@@ -371,6 +508,26 @@ fn calculation_error_label(error : @calc.CalculationError) -> String {
     @calc.UnexpectedToken => "无法解析算式"
     @calc.DivisionByZero => "除数不能为 0"
     @calc.NonFiniteResult => "结果超出范围"
+  }
+}
+
+///|
+/// Move the highlight to a clicked candidate row, keeping the row epoch bump so
+/// the focus trap hands focus back to the query field.
+fn select_candidate(model : Model, index : Int32) -> Model {
+  match model.screen {
+    Candidates(rows, _) =>
+      if index < 0 || index >= rows.length() {
+        model
+      } else {
+        {
+          ..model,
+          screen: Candidates(rows, index),
+          status: selected_label(rows[index]),
+          row_epoch: model.row_epoch + 1,
+        }
+      }
+    _ => model
   }
 }
 

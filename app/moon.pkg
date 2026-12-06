@@ -14,6 +14,10 @@ import {
   "wzzc-dev/moui/runtime/test_support",
 } for "test"
 
+import {
+  "wzzc-dev/moui/runtime/test_support",
+} for "wbtest"
+
 options(
   targets: { },
 )
