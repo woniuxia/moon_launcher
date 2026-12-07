@@ -2,6 +2,11 @@
 // Source of the pronunciations: pypinyin 0.55.0 (`lazy_pinyin`, `Style.NORMAL`),
 // default reading for polyphones. Regenerate with:
 //   python scripts/gen-pinyin-table.py
+// The readings come from pinyin-data (https://github.com/mozillazg/pinyin-data),
+// Copyright (c) 2016 mozillazg, MIT licensed; pypinyin is MIT licensed as well.
+// Both license texts are reproduced in `THIRD_PARTY_NOTICES.md` at the
+// repository root, which also ships in the portable zip. Keep this header in
+// step with that file: the data is distributed with the binary.
 ///|
 /// The pinyin table, one line per hanzi: the character followed by its toneless
 /// full spelling with no separator (`文wen`), newline separated.

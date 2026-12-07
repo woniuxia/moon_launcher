@@ -57,7 +57,7 @@ moon run cmd/main # 运行 cmd/main 入口
 
 拼音命中只有两档，都按整串前缀匹配：整串首字母（`wjgl`、`wj`）和整串全拼（`wenjianguanli`、`wenj`）。名称里的空格、数字、英文和 GB2312 之外的生僻字按顺序跳过，不参与拼音串，所以 `文件 2 Manager` 的拼音串仍是 `wjgl` / `wenjianguanli`；多音字取默认读音，不做上下文判断。高亮跟着命中走：命中的是汉字本身（`wenj` 只标「文件」两个字），跳过的空格会把色带切成两段。
 
-拼音表是 `pinyin_table.mbt`，由 `scripts/gen-pinyin-table.py` 从 pypinyin 生成（GB2312 全集 6763 字），生成物提交进仓库，并被根 `moon.pkg` 的 `formatter(ignore: [...])` 排除在 `moon fmt` 之外，所以重新生成不会留下格式 diff。`build_pinyin_table` 在模块初始化时把这张表读进 `Map[Char, String]`：一次 6763 条插入（release 下 native 约 2.4 ms、wasm-gc 约 1.0 ms），运行时不读文件。重新生成：
+拼音表是 `pinyin_table.mbt`，由 `scripts/gen-pinyin-table.py` 从 pypinyin 生成（GB2312 全集 6763 字），生成物提交进仓库，并被根 `moon.pkg` 的 `formatter(ignore: [...])` 排除在 `moon fmt` 之外，所以重新生成不会留下格式 diff。读音数据本身来自 pinyin-data（MIT，Copyright (c) 2016 mozillazg），生成工具 pypinyin 也是 MIT：两段许可原文和派生关系都记在 `THIRD_PARTY_NOTICES.md`，表里的常量会编进 exe，所以这个声明要跟着源码和免安装包一起发。`build_pinyin_table` 在模块初始化时把这张表读进 `Map[Char, String]`：一次 6763 条插入（release 下 native 约 2.4 ms、wasm-gc 约 1.0 ms），运行时不读文件。重新生成：
 
 ```powershell
 python -m pip install pypinyin==0.55.0   # 离线包，读音数据随包发布
@@ -107,7 +107,7 @@ CI（`.github/workflows/stable_check.yml`）只在纯 MoonBit 的包（根包、
 .\scripts\package-windows.ps1
 ```
 
-`package-windows.ps1` 做四件事：release 构建 `windows_skia`、把 Skia 的 `icudtl.dat` 贴到 exe 旁边、按 `dist\moon-launcher-<version>-windows-x64\` 摆好 `MoonLauncher.exe` / `icudtl.dat` / `LICENSE.txt` / `README.txt`、压成同名 zip 并打印 SHA256。版本号取自 `moon.mod`（`-Version` 可覆盖）；`-Configuration debug` 打调试版，`-SkipBuild` 直接打包 `_build` 里已有的产物。
+`package-windows.ps1` 做四件事：release 构建 `windows_skia`、把 Skia 的 `icudtl.dat` 贴到 exe 旁边、按 `dist\moon-launcher-<version>-windows-x64\` 摆好 `MoonLauncher.exe` / `icudtl.dat` / `LICENSE.txt` / `THIRD-PARTY-NOTICES.txt` / `README.txt`、压成同名 zip 并打印 SHA256。版本号取自 `moon.mod`（`-Version` 可覆盖）；`-Configuration debug` 打调试版，`-SkipBuild` 直接打包 `_build` 里已有的产物。
 
 exe 是 x64、Windows GUI 子系统、MSVC 运行时静态链接：`dumpbin /dependents` 只剩系统 DLL（`d3d12.dll`、`USER32.dll` 这批），包里不需要带 VC++ 运行库。未签名，首次运行会有 SmartScreen 提示。
 
@@ -126,6 +126,10 @@ MoUI 0.10.7 没有全局热键 API，所以 `win_hotkey/` 直接调 Win32：独�
 - 按键时在**当前进程**的顶层窗口里按标题定位启动器，标题来自 `app/window.mbt` 的 `LauncherWindow::new()`；标题对不上而进程只有一个顶层窗口时退到那个窗口。
 - 安装失败会在启动时打印原因，最常见的是 Alt+Space 已被别的程序占用（`（Win32 错误码 1409）`）。
 - 按键阶段的失败（窗口还没创建、前台锁拒绝置前）只写 `OutputDebugString`：热键线程上跑不了 MoonBit 代码，没法和 `update` 通信。
+
+## 许可
+
+本仓库以 Apache-2.0 发布，全文见 `LICENSE`。第三方数据的许可和原文收在 `THIRD_PARTY_NOTICES.md`：`pinyin_table.mbt` 的单字读音派生自 pinyin-data（MIT，Copyright (c) 2016 mozillazg），生成工具 pypinyin 也是 MIT。这张表会被编进 `MoonLauncher.exe`，所以免安装包里同样带一份 `THIRD-PARTY-NOTICES.txt`——分发源码或二进制时都要连着它一起发。
 
 ## 结构
 

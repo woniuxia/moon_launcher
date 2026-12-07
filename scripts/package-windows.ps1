@@ -11,6 +11,7 @@ next to the executable, then stage
         MoonLauncher.exe
         icudtl.dat
         LICENSE.txt
+        THIRD-PARTY-NOTICES.txt
         README.txt
 
 and zip that folder. Nothing is signed; SmartScreen will warn on first run.
@@ -80,6 +81,9 @@ try {
     Copy-Item (Join-Path $buildDir "windows_skia.exe") (Join-Path $stage "MoonLauncher.exe")
     Copy-Item (Join-Path $buildDir "icudtl.dat") (Join-Path $stage "icudtl.dat")
     Copy-Item "LICENSE" (Join-Path $stage "LICENSE.txt")
+    # The pinyin table is compiled into the exe, so its upstream MIT notice has
+    # to travel with the binary too, not only with the sources.
+    Copy-Item "THIRD_PARTY_NOTICES.md" (Join-Path $stage "THIRD-PARTY-NOTICES.txt")
 
     # Built as an array instead of a here-string so the file survives LF-only
     # editing, which Windows PowerShell cannot parse here-strings in.
@@ -103,6 +107,8 @@ try {
         "  MoonLauncher.exe  主程序（$Configuration 构建，MSVC 运行时静态链接）",
         "  icudtl.dat        Skia 的 ICU 数据，必须和 exe 在同一目录",
         "  LICENSE.txt       Apache License 2.0",
+        "  THIRD-PARTY-NOTICES.txt",
+        "                    拼音表（pinyin-data / pypinyin，MIT）的许可声明，请勿删除",
         "",
         "要求",
         "  Windows 10 / 11 x64，显卡驱动支持 D3D12。",

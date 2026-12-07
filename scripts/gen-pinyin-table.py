@@ -11,6 +11,12 @@ Regenerate from the repository root:
     python -m pip install pypinyin==0.55.0     # offline: the data ships in the package
     python scripts/gen-pinyin-table.py
 
+The readings are pinyin-data's (`https://github.com/mozillazg/pinyin-data`,
+MIT, Copyright (c) 2016 mozillazg), fetched through pypinyin; the license texts
+for both live in `THIRD_PARTY_NOTICES.md` at the repository root. That notice
+has to travel with the table, because the table is compiled into the
+launcher executable.
+
 The output is committed. It is listed in the root `moon.pkg`'s
 `formatter(ignore: [...])`, because the table is laid out for the parser in
 `pinyin.mbt` (one `#|` line per character), not for `moon fmt`.
@@ -50,6 +56,11 @@ HEADER = """\
 // Source of the pronunciations: pypinyin 0.55.0 (`lazy_pinyin`, `Style.NORMAL`),
 // default reading for polyphones. Regenerate with:
 //   python scripts/gen-pinyin-table.py
+// The readings come from pinyin-data (https://github.com/mozillazg/pinyin-data),
+// Copyright (c) 2016 mozillazg, MIT licensed; pypinyin is MIT licensed as well.
+// Both license texts are reproduced in `THIRD_PARTY_NOTICES.md` at the
+// repository root, which also ships in the portable zip. Keep this header in
+// step with that file: the data is distributed with the binary.
 """
 
 DOC = """\
