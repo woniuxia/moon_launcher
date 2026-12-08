@@ -13,6 +13,8 @@ next to the executable, then stage
         LICENSE.txt
         THIRD-PARTY-NOTICES.txt
         README.txt
+        licenses\            (Skia, ICU, HarfBuzz, libpng, libjpeg-turbo,
+                              zlib, Wuffs, SPIRV-Cross, pinyin-data, pypinyin)
 
 and zip that folder. Nothing is signed; SmartScreen will warn on first run.
 
@@ -72,6 +74,29 @@ try {
         }
     }
 
+    # Everything below is compiled into the exe (Skia and its graphics stack,
+    # plus the pinyin table) or shipped next to it (icudtl.dat is ICU's data),
+    # so the upstream notices travel with the binary, not only with the sources.
+    # Missing one is a distribution defect, so fail before staging anything.
+    $noticeFiles = @(
+        "licenses\skia\LICENSE",
+        "licenses\icu\LICENSE",
+        "licenses\harfbuzz\COPYING",
+        "licenses\libpng\LICENSE",
+        "licenses\libjpeg-turbo\LICENSE.md",
+        "licenses\libjpeg-turbo\README.ijg",
+        "licenses\zlib\LICENSE",
+        "licenses\wuffs\LICENSE",
+        "licenses\spirv-cross\LICENSE",
+        "licenses\pinyin-data\LICENSE.md",
+        "licenses\pypinyin\LICENSE.md"
+    )
+    foreach ($notice in $noticeFiles) {
+        if (-not (Test-Path -LiteralPath $notice)) {
+            throw "missing third-party notice $notice; see THIRD_PARTY_NOTICES.md"
+        }
+    }
+
     $name = "moon-launcher-$Version-windows-x64"
     $dist = Join-Path $repo "dist"
     $stage = Join-Path $dist $name
@@ -81,9 +106,8 @@ try {
     Copy-Item (Join-Path $buildDir "windows_skia.exe") (Join-Path $stage "MoonLauncher.exe")
     Copy-Item (Join-Path $buildDir "icudtl.dat") (Join-Path $stage "icudtl.dat")
     Copy-Item "LICENSE" (Join-Path $stage "LICENSE.txt")
-    # The pinyin table is compiled into the exe, so its upstream MIT notice has
-    # to travel with the binary too, not only with the sources.
     Copy-Item "THIRD_PARTY_NOTICES.md" (Join-Path $stage "THIRD-PARTY-NOTICES.txt")
+    Copy-Item "licenses" (Join-Path $stage "licenses") -Recurse
 
     # Built as an array instead of a here-string so the file survives LF-only
     # editing, which Windows PowerShell cannot parse here-strings in.
@@ -108,7 +132,9 @@ try {
         "  icudtl.dat        Skia 的 ICU 数据，必须和 exe 在同一目录",
         "  LICENSE.txt       Apache License 2.0",
         "  THIRD-PARTY-NOTICES.txt",
-        "                    拼音表（pinyin-data / pypinyin，MIT）的许可声明，请勿删除",
+        "                    第三方组件清单，原文在 licenses\ 下，请勿删除",
+        "  licenses\         Skia（BSD-3）、ICU（Unicode License V3）、HarfBuzz、libpng、",
+        "                    libjpeg-turbo、zlib、Wuffs、SPIRV-Cross 与拼音数据的许可原文",
         "",
         "要求",
         "  Windows 10 / 11 x64，显卡驱动支持 D3D12。",

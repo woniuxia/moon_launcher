@@ -107,7 +107,7 @@ CI（`.github/workflows/stable_check.yml`）只在纯 MoonBit 的包（根包、
 .\scripts\package-windows.ps1
 ```
 
-`package-windows.ps1` 做四件事：release 构建 `windows_skia`、把 Skia 的 `icudtl.dat` 贴到 exe 旁边、按 `dist\moon-launcher-<version>-windows-x64\` 摆好 `MoonLauncher.exe` / `icudtl.dat` / `LICENSE.txt` / `THIRD-PARTY-NOTICES.txt` / `README.txt`、压成同名 zip 并打印 SHA256。版本号取自 `moon.mod`（`-Version` 可覆盖）；`-Configuration debug` 打调试版，`-SkipBuild` 直接打包 `_build` 里已有的产物。
+`package-windows.ps1` 做四件事：release 构建 `windows_skia`、把 Skia 的 `icudtl.dat` 贴到 exe 旁边、按 `dist\moon-launcher-<version>-windows-x64\` 摆好 `MoonLauncher.exe` / `icudtl.dat` / `LICENSE.txt` / `THIRD-PARTY-NOTICES.txt` / `README.txt` 和 `licenses\`（第三方许可原文，打包前逐个检查是否还在）、压成同名 zip 并打印 SHA256。版本号取自 `moon.mod`（`-Version` 可覆盖）；`-Configuration debug` 打调试版，`-SkipBuild` 直接打包 `_build` 里已有的产物。
 
 exe 是 x64、Windows GUI 子系统、MSVC 运行时静态链接：`dumpbin /dependents` 只剩系统 DLL（`d3d12.dll`、`USER32.dll` 这批），包里不需要带 VC++ 运行库。未签名，首次运行会有 SmartScreen 提示。
 
@@ -129,7 +129,7 @@ MoUI 0.10.7 没有全局热键 API，所以 `win_hotkey/` 直接调 Win32：独�
 
 ## 许可
 
-本仓库以 Apache-2.0 发布，全文见 `LICENSE`。第三方数据的许可和原文收在 `THIRD_PARTY_NOTICES.md`：`pinyin_table.mbt` 的单字读音派生自 pinyin-data（MIT，Copyright (c) 2016 mozillazg），生成工具 pypinyin 也是 MIT。这张表会被编进 `MoonLauncher.exe`，所以免安装包里同样带一份 `THIRD-PARTY-NOTICES.txt`——分发源码或二进制时都要连着它一起发。
+本仓库以 Apache-2.0 发布，全文见 `LICENSE`。第三方组件的版本、来源和用法按组件记在 `THIRD_PARTY_NOTICES.md`，许可原文放在 `licenses/`：exe 静态链了 Skia（BSD-3-Clause）和它的图形栈（HarfBuzz、libpng、libjpeg-turbo、zlib、Wuffs、SPIRV-Cross），启动时读的 `icudtl.dat` 是 ICU 的数据（Unicode License V3），`pinyin_table.mbt` 的单字读音派生自 pinyin-data（MIT，Copyright (c) 2016 mozillazg），生成工具 pypinyin 也是 MIT。这些都被编进或随包分发，所以免安装包里带一份 `THIRD-PARTY-NOTICES.txt` 和整个 `licenses\` 目录——分发源码或二进制时都要连着它们一起发。
 
 ## 结构
 
@@ -138,6 +138,7 @@ moon.mod              # 模块元数据与依赖
 moon.pkg              # 根包
 mise.toml             # mise 托管的 MoonBit 工具链
 scripts/              # mise postinstall、拼音表生成（gen-pinyin-table.py）
+licenses/             # 第三方许可原文，随源码与免安装包一起发（见 THIRD_PARTY_NOTICES.md）
 cmd/main/             # 终端入口包
 app/                  # MoUI 应用逻辑（Program / View / update）＋窗口几何（window.mbt）
 calc/                 # 计算模式：分词、表达式解析、结果格式化
